@@ -449,11 +449,23 @@ On a console or emulator with 8 MB of RAM, the patch uses the extra 6 MB
 
 The probe never writes above 2 MB on a 2 MB console, so one image serves both.
 
-## Boot card
+## Boot cards
 
-`tools/cota_bootcards.py` appends a pepasoft card to `SLUS_000.44` (after `0x800E0800`, entry
-`0x80106000`). It shows for 156 frames; START or X skips it after 30. The stub then clears its own code
-and data back to zero and jumps to the game's entry `0x800B9C4C`.
+`tools/cota_bootcards.py` appends two cards to `SLUS_000.44`, after the end of the executable at
+`0x800E0800`: two 320x240 15-bit pictures (153,600 bytes each), then two small stubs from pepa's
+`bootsplash` (entry `0x8012B800`, end `0x8012BD18`).
+
+1. **The pepasoft logo**: 156 frames (2.6 s); START or X skips it after 30.
+2. **The X-Men card**: six slanted portrait panels (Wolverine, Cyclops, Storm on blue; Omega Red,
+   Juggernaut, Magneto on crimson), the title, RESTORED, the free fan-patch notice, `www.pepasoft.com` and
+   `youtube.com/@pepasjc`. 270 frames (4.5 s); START or X skips it after 60. The portraits are decoded
+   at build time from the user's own disc (`D\F0/F3/F4/F8/FA/FB.DAT`, the stock palettes in
+   `SLUS_000.44`). The text and panel outlines are rendered once into `tools/cota_bootcard2_layer.zlib`
+   (our own text only, no game pixels), so the build needs no fonts and the browser page makes the same
+   card.
+
+The second stub clears both cards' code and pictures back to zero and jumps to the game's entry
+`0x800B9C4C`. The cards add 301 frames (5.0 s) to a hands-off boot.
 
 ## PS2 POPS
 

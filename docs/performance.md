@@ -80,7 +80,7 @@ refresh rate.
 
 | Seconds | PS1 1998 | CPS2 | Saturn | Restored 2 MB | Restored 8 MB |
 |---|---:|---:|---:|---:|---:|
-| power-on → title | 42.41 | 8.22 | 34.43 | 36.44 | 46.27 |
+| power-on → title | 42.41 | 8.22 | 34.43 | 41.47 | 51.30 |
 | PRESS START → fighter select | 7.56 | 0.20 | 6.00 | 7.31 | 1.50 |
 | fighters confirmed → fight | 16.50 | 2.87 | 12.75 | 15.15 | 13.02 |
 | the same load, second time | 16.50 | 2.87 | 11.62 | 15.13 | 6.90 |
@@ -125,7 +125,11 @@ past the movies, near LBA 82,400 to 83,300, and pay a longer seek: a few frames 
 
 On 8 MB the menus, screens and stages come from the preload archive, and a rematch loads its fighters
 from RAM (6.90 s instead of 16.50). The price is the boot: the archive read makes power-on to title
-46.27 s instead of 36.44.
+51.30 s instead of 41.47.
+
+The restored power-on times include the two boot cards (pepasoft logo, then the X-Men card): measured on
+SwanStation, the game's own code starts 301 frames (5.03 s) later than on a build with the logo card only,
+on 2 MB and 8 MB alike. Pressing START or X on the cards skips most of that.
 
 ## What was tried and dropped
 

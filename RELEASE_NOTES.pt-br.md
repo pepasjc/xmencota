@@ -125,9 +125,9 @@ Você precisa de:
 Abra a página do patcher, escolha os dois arquivos e baixe o `.bin` e o `.cue`. Precisa de um navegador
 de computador com cerca de 1 GB de memória livre; leva cerca de um minuto e meio.
 
-O resultado é `X-Men - Children of the Atom (USA) [Restored + EX v1.0].bin` / `.cue`, uma imagem só para
+O resultado é `X-Men - Children of the Atom (USA) [Restored v1.0].bin` / `.cue`, uma imagem só para
 consoles de 2 MB e de 8 MB. A página confere com o lançamento: SHA-1
-`7ce6bed71cc2123bdef99aa0f958f876f208ac68` (541.009.392 bytes).
+`d971129d647d4c0a903197220c3cda9c3dcf9572` (541.185.792 bytes).
 
 Um builder de linha de comando que gera a mesma imagem vai ser publicado junto com o pepa-tools, o
 conjunto de ferramentas em que ele se baseia.
@@ -167,7 +167,7 @@ conjunto de ferramentas em que ele se baseia.
 - Alguns arquivos que cresceram (alguns lutadores, os bancos de som deles, a tela de seleção) agora
   ficam depois dos vídeos no disco, então carregá-los custa uma busca mais longa. No geral, carrega mais
   rápido que o original mesmo assim.
-- Com 8 MB, o boot até a tela-título demora mais (46,3 s contra 36,4 s em 2 MB no teste acima, contando
+- Com 8 MB, o boot até a tela-título demora mais (51,3 s contra 41,5 s em 2 MB no teste acima, contando
   desde que o console liga), porque os menus e cenários são carregados para a memória nessa hora.
 
 Como tudo funciona (em inglês): [docs/patch.md](https://github.com/pepasjc/xmencota/blob/main/docs/patch.md) e

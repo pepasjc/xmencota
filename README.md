@@ -87,7 +87,7 @@ VERSUS, Wolverine vs Storm, the same scripted picks on each version (SwanStation
 | Fighters picked → fight | 16.50 s | 15.15 s | 13.02 s |
 | Rematch: picked → fight | 16.50 s | 15.13 s | **6.90 s** |
 
-With 8 MB the boot to the title screen takes longer, 46.3 s against 36.4 s on 2 MB from power-on,
+With 8 MB the boot to the title screen takes longer, 51.3 s against 41.5 s on 2 MB from power-on,
 because the menus, screens and stages are loaded into memory then.
 
 ## Where it runs
@@ -130,7 +130,7 @@ The patched result:
 
 | Image | Size | SHA-1 |
 |---|---:|---|
-| `X-Men - Children of the Atom (USA) [Restored + EX v1.0].bin` | 541,009,392 bytes | `7ce6bed71cc2123bdef99aa0f958f876f208ac68` |
+| `X-Men - Children of the Atom (USA) [Restored v1.0].bin` | 541,185,792 bytes | `d971129d647d4c0a903197220c3cda9c3dcf9572` |
 
 There is one image for 2 MB and 8 MB consoles.
 

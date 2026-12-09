@@ -123,7 +123,7 @@ SwanStation runs 2 MB and 8 MB.
 
 | File | Core | Checks |
 |---|---|---|
-| `test_scenario_boot.py` | SwanStation | a hands-off cold boot shows exactly one boot card, then the game |
+| `test_scenario_boot.py` | SwanStation, Beetle | a hands-off cold boot shows both boot cards in order (the pepasoft logo, then the X-Men card held for its 270 frames, matched pixel for pixel against the card rendered from the disc), then the opening |
 | `test_scenario_2mb.py` | Beetle 2 MB | title without the 8 MB badge (golden), select, Sentinel vs Psylocke and Sentinel vs Iceman with no crash; the memory card save is created, EX OPTIONS and ARCADE AI are saved and reload after a cold reboot |
 | `test_scenario_swan2mb.py` | SwanStation 2 MB | no badge; Magneto vs Juggernaut runs cleanly |
 | `test_scenario_8mb.py` | SwanStation 8 MB | badge (golden), pinned and LRU cache, RAW128 pools, sound, rematch, Sentinel |
@@ -187,7 +187,7 @@ Started by hand, not part of `pepa check`; their results are in [performance.md]
 
 ## Hardware
 
-**PS1 with PSIO.** Used during development, and the final 1.0 image (SHA-1 `7ce6bed7…`) passed a full play-test on it. The patch writes no code
+**PS1 with PSIO.** Used during development; a 1.0 release candidate passed a full play-test on it, and the final image (SHA-1 `d971129d…`) was checked there for the boot cards. The patch writes no code
 below `0x80010000`, where the BIOS and PSIO keep data, and keeps the loader's VBlank waits.
 
 **MiSTer.** Boot, title and attract screens were checked during development.

@@ -66,7 +66,7 @@ There are four kinds of entry:
    ARCADE FRAMES OFF remap and arms the 8 MB tile pool for that slot. `0x800B6E34`, `0x800B70A8`,
    `0x800B8090`, `0x800B81B4` (file reads) go to `cota_cd_load_file`, and `0x800B802C` (the loader's
    status check) to `cota_cd_stat`: the 8 MB cache.
-4. **New entry points.** The executable's entry becomes the boot card stub at `0x80106000`
+4. **New entry points.** The executable's entry becomes the boot card stub at `0x8012B800`
    (`tools/cota_bootcards.py`), which jumps to the stock entry `0x800B9C4C` when done. `XMOVIE_N.EXE`'s
    call at `0x800F146C` goes to the native opening player (`asm/cota_opening.c`).
 
@@ -87,7 +87,7 @@ The 1998 executable fills the 2 MB during a fight. The patch makes room inside i
   ACHIEVEMENTS pages, Group Battle setup, memory card I/O) is appended to `B\INIT.BIN`, which is only in
   RAM on the title screen.
 - **Other programs' BSS.** The opening player lives in `XMOVIE_N.EXE`'s unused BSS at `0x80116000`; the
-  boot card after the end of the executable at `0x800E0800`, wiped before the game starts.
+  two boot cards after the end of the executable at `0x800E0800` (up to `0x8012BD18`), wiped before the game starts.
 
 Resident map (from `tools/cota_patch_exe.py`, whose build checks each end):
 
@@ -120,7 +120,7 @@ Resident map (from `tools/cota_patch_exe.py`, whose build checks each end):
 | `0x800260F0`, `0x80026B00` | 440 + 276 B | Sentinel and normal sprite list loops, in place | `tools/cota_sprlist.S` |
 | `0x800DAB00..0x800DC700` | 7 KB | sprite scratch (used-tile list, miss queue, Huffman buffer), moved to the unused top of the OT buffer | |
 | `0x800EBC00..0x800F4000` | 33 KB | `.init_ovl`, in `B\INIT.BIN` | `asm/*.c`, `common/ex_ach/*.c` |
-| `0x80106000` | | boot card (removed before the game starts) | `tools/cota_bootcards.py` |
+| `0x800E0800`–`0x8012BD18` | | the two boot cards: pictures and stubs (wiped before the game starts) | `tools/cota_bootcards.py` |
 | `0x80116000` | | opening player, in `XMOVIE_N.EXE` | `asm/cota_opening.c` |
 
 The C sources (`asm/cota_port.c`, `asm/cota_modes.c`, `common/ex_ach/*.c`, `common/ps1/lz4_dec.S`) are
@@ -141,7 +141,7 @@ Grouped by purpose. "Code" is where the new code is.
 
 | Site | Stock | Change | Code |
 |---|---|---|---|
-| entry point | `0x800B9C4C` | boot card stub at `0x80106000` | `tools/cota_bootcards.py` |
+| entry point | `0x800B9C4C` | boot card stub at `0x8012B800` | `tools/cota_bootcards.py` |
 | `0x80027260` | bank dispatch | `j` into the DSM1 / RAW128 decoder (`lw $v1, 0xC($t4)` in the delay slot reads the bank magic) | `tools/cota_dsm.S` |
 | `0x80027030`, `0x80027120` | Sentinel chunk decode, nibble swap | Sentinel tiles decoded one at a time | `tools/cota_dsm.S` |
 | `0x80026CE8` | clear of the 32 KB table | `b 0x80026D08`: skipped | |
@@ -368,15 +368,15 @@ end (`0x8013CE38`) instead of over the opening player at `0x80116000`. POPStarte
 | `B\INIT.BIN` | LBA 83227, 54,912 B (title art and `.init_ovl` added) |
 | `B\SEL.BIN` | LBA 83254, 922,864 B (portraits added) |
 | 8 MB preload archive | LBA 83705, 1,982 sectors (4,059,136 B), 93 files |
-| `SLUS_000.44` | LBA 85687, 1,011,712 B (boot card appended) |
+| `SLUS_000.44` | LBA 85687, 1,165,312 B (boot cards appended) |
 | `VIDEO\DEMO2.STR` sectors | `OPENING.PAK`, 399,732 B |
 | `VIDEO\DEMO1.STR` | video sectors (7 of 8) carry the opening's tile stream; the music sectors are untouched |
 | `VIDEO\DEMO4.STR` sectors | a copy of the original `DEMO1.STR`, for POPS |
 
 Files that moved past the old end of the data are relocated in the ISO 9660 directory; every rewritten
-sector gets its MODE2 Form 1 EDC/ECC. Track 1 grows by 3,746 sectors (track 2 moves from 18:21:10 to
-19:11:06 in the `.cue`) and the 18 CD audio tracks are copied unchanged after it. The image is 541,009,392
-bytes and every build gives the same SHA-1, `7ce6bed71cc2123bdef99aa0f958f876f208ac68`.
+sector gets its MODE2 Form 1 EDC/ECC. Track 1 grows by 3,821 sectors (track 2 moves from 18:21:10 to
+19:12:06 in the `.cue`) and the 18 CD audio tracks are copied unchanged after it. The image is 541,185,792
+bytes and every build gives the same SHA-1, `d971129d647d4c0a903197220c3cda9c3dcf9572`.
 
 ## Build pipeline
 

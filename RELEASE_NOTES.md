@@ -121,9 +121,9 @@ You need:
 Open the patcher page, pick the two files, download the `.bin` and `.cue`. It needs a desktop browser
 with about 1 GB of free memory; the build takes about a minute and a half.
 
-The result is `X-Men - Children of the Atom (USA) [Restored + EX v1.0].bin` / `.cue`, one image for 2 MB
+The result is `X-Men - Children of the Atom (USA) [Restored v1.0].bin` / `.cue`, one image for 2 MB
 and 8 MB consoles. The page checks it against the release: SHA-1
-`7ce6bed71cc2123bdef99aa0f958f876f208ac68` (541,009,392 bytes).
+`d971129d647d4c0a903197220c3cda9c3dcf9572` (541,185,792 bytes).
 
 A command-line builder that makes the same image will be published together with pepa-tools, the
 toolkit it is built on.
@@ -161,7 +161,7 @@ toolkit it is built on.
 - Player 2 has fewer restored frames than player 1 (1,564 against 2,401); Sentinel uses the port's frames.
 - A few files that grew (some fighters, their sound banks, the select screen) now sit after the movies
   on the disc, so loading them costs a longer seek. Loading is still faster than the original overall.
-- With 8 MB, the boot to the title screen takes longer (46.3 s against 36.4 s on 2 MB in the test
+- With 8 MB, the boot to the title screen takes longer (51.3 s against 41.5 s on 2 MB in the test
   above, measured from power-on) because menus and stages are loaded into memory
   then.
 
