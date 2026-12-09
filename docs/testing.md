@@ -187,7 +187,7 @@ Started by hand, not part of `pepa check`; their results are in [performance.md]
 
 ## Hardware
 
-**PS1 with PSIO.** Used during development; the problems found there were fixed. The patch writes no code
+**PS1 with PSIO.** Used during development, and the final 1.0 image (SHA-1 `7ce6bed7…`) passed a full play-test on it. The patch writes no code
 below `0x80010000`, where the BIOS and PSIO keep data, and keeps the loader's VBlank waits.
 
 **MiSTer.** Boot, title and attract screens were checked during development.

@@ -62,7 +62,7 @@ On a stock 2 MB console the same image plays as the 2 MB version.
 
 ### The arcade opening, rebuilt
 
-The arcade/Saturn attract opening plays after the Capcom logo: 17 scenes, 20.3 seconds at 60 FPS,
+The arcade/Saturn attract opening plays after the Capcom logo: 17 scenes, 20.5 seconds at 60 FPS,
 drawn by the PlayStation's GPU with its own music. START, X or O skips it.
 
 ### Better voices
@@ -135,7 +135,7 @@ toolkit it is built on.
   automatic tests. 8 MB mode needs an emulator option such as "Enable 8MB RAM" (SwanStation,
   DuckStation) or a MiSTer set up for it.
 - **MiSTer:** boot, title and attract screens were checked during development.
-- **PS1 hardware:** problems found with a PSIO during development were fixed.
+- **PS1 hardware:** the final image was play-tested on a PS1 with a PSIO.
 - **PS2 (POPStarter / OPL):** playable with a `CHEATS.TXT` (see below). On PS2 the disc's original
   opening movie plays instead of the restored one.
 

@@ -65,7 +65,7 @@ segundos. Num console de 2 MB comum a mesma imagem roda como a versão de 2 MB.
 
 ### A abertura do arcade, refeita
 
-A abertura do modo de demonstração do arcade/Saturn passa depois do logo da Capcom: 17 cenas, 20,3
+A abertura do modo de demonstração do arcade/Saturn passa depois do logo da Capcom: 17 cenas, 20,5
 segundos a 60 FPS, desenhadas pela GPU do PlayStation, com música. START, X ou O pulam.
 
 ### Vozes melhores
@@ -139,7 +139,7 @@ conjunto de ferramentas em que ele se baseia.
   mas não está nos testes automáticos. O modo 8 MB precisa de uma opção do emulador como "Enable 8MB
   RAM" (SwanStation, DuckStation) ou de um MiSTer configurado para isso.
 - **MiSTer:** boot, título e demonstração foram conferidos durante o desenvolvimento.
-- **PS1 de verdade:** problemas encontrados com um PSIO durante o desenvolvimento foram corrigidos.
+- **PS1 de verdade:** a imagem final foi testada num PS1 com PSIO.
 - **PS2 (POPStarter / OPL):** jogável com um `CHEATS.TXT` (veja abaixo). No PS2 toca o vídeo de
   abertura original do disco no lugar da abertura restaurada.
 
