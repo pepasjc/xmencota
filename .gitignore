@@ -1,0 +1,31 @@
+# Game data never enters the repo: no disc images, extracted files, arcade ROMs, saves or captures.
+/disc/
+/build/
+/work/
+/release/
+/out/
+/video/
+*.bin
+*.cue
+*.iso
+*.chd
+*.img
+*.zip
+*.VCD
+*.mcd
+*.mcr
+*.state
+*.state.gz
+*.srm
+*.npy
+*.npz
+*.png
+*.wav
+*.xdelta
+# build products of the MIPS sources (they would hold game bytes once linked against the executable)
+*.o
+*.elf
+*.sym
+local_paths.json
+__pycache__/
+.venv/
