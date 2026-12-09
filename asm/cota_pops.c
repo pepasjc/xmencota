@@ -1,11 +1,13 @@
-/* cota_pops.c: PS2 POPS (POPStarter / OPL) safe paths for COTA's custom GPU timing hooks.
+/* cota_pops.c: PS2 / PS3 safe paths for COTA's custom GPU timing hooks (PS2 POPS = POPStarter / OPL, PS2 hardware
+ * PS1 mode, PS3 ps1_netemu).
  *
  * Built when COTA_POPS names at least one gate (tools/cota_patch_exe.py pops_gates()).  The release build has the
  * POPS profile (COTA_POPS unset = flip, sync, pio, card, ach); COTA_POPS=none leaves these hooks out.  On a PS1 /
- * MiSTer / emulator (PRid 2) every stub takes the custom hook, so the game behaves as without them.
- * Each stub sits in front of one custom hook and, when psx_on_pops() is true (COP0 PRid 0x200, see
- * pepa psx_host.h), takes the stock SLUS_000.44 path instead; otherwise it tail-jumps to the custom hook.
- * COTA_FORCE_POPS (test variant) takes the POPS path on every host, so Beetle scenario tests run it.
+ * MiSTer / emulator with a PS1 BIOS every stub takes the custom hook, so the game behaves as without them.
+ * Each stub sits in front of one custom hook and, on a safe host (tools/cota_host.S cota_safe_host: COP0 PRid 0x200 =
+ * PS2 POPS, or BIOS date word 0xBFC00100 >= 0x20010000 = PS2 / PS3 PS1-mode ROM), takes the stock SLUS_000.44 path
+ * instead; otherwise it tail-jumps to the custom hook.
+ * COTA_FORCE_POPS (test variant) takes the safe path on every host, so Beetle scenario tests run it.
  *
  *   POPS_FLIP  0x800B99FC  VBlank flip: stock "flip when swap_pending" instead of ovl_vblank's
  *                          D2_CHCR idle + GPUSTAT bit 26 + DrawSync(1) guard (tools/cota_overlap.S).
@@ -19,19 +21,20 @@
  *                          no achievements: no checks, no unlocks, no popups, the ACHIEVEMENTS page says not available).
  */
 #include <stdint.h>
-#include "psx_host.h"
 
 #ifdef PSX_HOST_FORCE_POPS
-/* every host takes the POPS path */
-#define POPS_TEST_NOT(reg, lbl) ""
+/* every host takes the safe path */
+#define SAFE_HOST_TEST_NOT(lbl) ""
 #else
-/* branch to lbl when NOT running under POPS (PRid != 0x200); one mfc0, cannot hang */
-#define POPS_TEST_NOT(reg, lbl) \
-    "   mfc0  " reg ", $15\n" \
+/* branch to lbl when NOT on a safe host (cota_safe_host returns $v0 = 0).  Same size as the old PRid-only test
+ * (5 words: .main and .fdx are nearly full).  $ra rides in $t9 across the call; clobbers $v0, $v1, $t9, all dead
+ * at every hooked entry (function entries / call sites); $a0..$a3 are kept. */
+#define SAFE_HOST_TEST_NOT(lbl) \
+    "   move  $t9, $ra\n" \
+    "   jal   cota_safe_host\n" \
     "   nop\n" \
-    "   xori  " reg ", " reg ", 0x200\n" \
-    "   bnez  " reg ", " lbl "\n" \
-    "   nop\n"
+    "   beqz  $v0, " lbl "\n" \
+    "   move  $ra, $t9\n"
 #endif
 
 #define XSTR(x) #x
@@ -46,7 +49,7 @@ __asm__(
 /* 0x800B99FC: j pops_vblank (VBlank callback; $ra = libetc's, nothing saved yet) */
 "   .globl pops_vblank\n"
 "pops_vblank:\n"
-POPS_TEST_NOT("$v1", "1f")
+SAFE_HOST_TEST_NOT("1f")
 "   lw    $v0, 260($gp)\n"          /* stock 0x800B99FC: swap_pending */
 "   j     0x800b9a04\n"             /* stock: beqz $v0 -> no flip; sw $ra in its delay slot; flip */
 "   addiu $sp, $sp, -24\n"          /* stock 0x800B9A00 */
@@ -58,7 +61,7 @@ POPS_TEST_NOT("$v1", "1f")
 "   .section .text.fdx_pops, \"ax\"\n"
 "   .globl pops_b49b0\n"
 "pops_b49b0:\n"
-POPS_TEST_NOT("$v1", "2f")
+SAFE_HOST_TEST_NOT("2f")
 "   lui   $t0, 0x1f80\n"
 "   lw    $t1, 0x160($t0)\n"        /* SP_OT_LIMIT, set on frame 0 as ovl_b49b0 does */
 "   nop\n"
@@ -75,7 +78,7 @@ POPS_TEST_NOT("$v1", "2f")
 /* 0x800203D0: jal pops_drawsync (stock: jal DrawSync; li $a0, 0) */
 "   .globl pops_drawsync\n"
 "pops_drawsync:\n"
-POPS_TEST_NOT("$v1", "1f")
+SAFE_HOST_TEST_NOT("1f")
 "   j     0x800baa20\n"
 "   move  $a0, $zero\n"
 "1: jr    $ra\n"
@@ -85,7 +88,7 @@ POPS_TEST_NOT("$v1", "1f")
 /* 0x800B9884: j pops_tile ($a0 = vram_slot << 4, $a1 = 128 B tile) */
 "   .globl pops_tile\n"
 "pops_tile:\n"
-POPS_TEST_NOT("$v1", "1f")
+SAFE_HOST_TEST_NOT("1f")
 "   addiu $sp, $sp, -0x20\n"        /* stock 0x800B9884 */
 "   j     0x800b988c\n"             /* stock LoadImage path */
 "   sw    $ra, 0x18($sp)\n"         /* stock 0x800B9888 */

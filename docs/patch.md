@@ -30,7 +30,8 @@ build steps can be followed; they are not part of this repository.
 - [ARCADE AI](#arcade-ai)
 - [8 MB mode](#8-mb-mode)
 - [Boot card](#boot-card)
-- [PS2 POPS](#ps2-pops)
+- [PS2 and PS3](#ps2-and-ps3)
+- [The black-screen race](#the-black-screen-race)
 - [Bugs worth knowing](#bugs-worth-knowing)
 
 ## Restored frames
@@ -375,7 +376,7 @@ Options are saved on the memory card with the achievements.
 
 - **Checks.** `port_tick` and `modes_tick` test the conditions every frame from the game state, player 1
   side only, in ARCADE or VERSUS (and the modes built on Arcade). They are off in the attract demo, while
-  INFINITE X-POWER is on, and under PS2 POPS.
+  INFINITE X-POWER is on, and on PS2 / PS3.
 - **Strings.** Names and descriptions are compressed with a dictionary of up to 64 entries (tokens
   `0x80` and up) in `asm/cota_ach_data.h`; points are stored as nibbles in units of 5.
 - **Banners.** An unlock shows a banner for 210 frames; up to 8 wait in a queue. Without a card the head
@@ -467,12 +468,58 @@ The probe never writes above 2 MB on a 2 MB console, so one image serves both.
 The second stub clears both cards' code and pictures back to zero and jumps to the game's entry
 `0x800B9C4C`. The cards add 301 frames (5.0 s) to a hands-off boot.
 
-## PS2 POPS
+## PS2 and PS3
 
-Under POPS the patch keeps the restored frames, codecs, modes, voices, menus and FAIR AI, and gates the
-parts POPS handles badly (CPU/GPU overlap, CPU tile uploads, memory card, achievements, native opening)
-back to the stock code ([architecture.md](architecture.md#ps2-pops)). The original opening movie plays
-instead.
+On PS2 POPS (POPStarter / OPL), on a PS2 playing the disc in its PS1 mode and on a PS3, the patch keeps
+the restored frames, codecs, modes, voices, menus and FAIR AI, and gates the parts these hosts handle
+badly (CPU/GPU overlap, CPU tile uploads, memory card, achievements, native opening) back to the stock
+code ([architecture.md](architecture.md#ps2-and-ps3)). The original opening movie plays instead.
+
+One check decides it, `cota_safe_host` (`tools/cota_host.S`): COP0 PRid `0x200` is PS2 POPS, and a BIOS
+date word at `0xBFC00100` of 2001 or later is a PS2 or PS3 PS1-mode ROM (every PS1 BIOS is dated 2000 or
+earlier; the PS3's is `0x20030623`; POPS itself reports a 1995 date, which is why both tests are needed).
+RC3 checked the PRid only, so a PS3 (webMAN, PSX ISO) took the PS1 paths; RC4 added the date test. (The
+black screen the PS3 showed with both turned out to be the race below.) A PSP or PS Vita (Adrenaline, a
+PS1 EBOOT) matches neither test and runs the full PS1 profile: achievements, saves and the restored
+opening all work there.
+
+## The black-screen race
+
+Up to RC4, PS2 POPS needed a `CHEATS.TXT` with `$SAFEMODE` and `$COMPATIBILITY_0x04`: without it the title
+menu was black and the picture blinked. A PS3 showed the same. The cause turned out to be in the 1998 port's
+own frame end, not in the patch ([engine.md](engine.md#the-frame-end-race)): `DrawOTag` on the list head
+followed at once by `ClearOTag` of that head. When the GPU is still busy, libgpu queues the `DrawOTag` and
+keeps only the pointer, and by the time the DMA reads the head it has been cleared, so the whole frame is
+dropped.
+
+How it was found:
+
+- **What `$COMPATIBILITY_0x04` does.** A disassembly of POPStarter's `POPS.ELF` showed that the option
+  turns one instruction at `0x21AF70`, `addiu v0, zero, 100`, into 0. That value scales the emulated GPU's
+  fill-time factors (the polygon cost at GPU state `+0x22F4` and the sprite / rectangle fill cost at
+  `+0x22F0`). Without it POPS charges realistic, or slower, GPU time, so DMA channel 2 is often still busy at
+  the frame end (the VBlank flip clears the whole screen as it sets the next draw environment).
+- **Why the 1998 disc works on POPS.** POPStarter has a built-in per-disc table, keyed on the disc's ISO
+  volume descriptor (volume space size and PVD creation date), that applies `$COMPATIBILITY_0x04` to the
+  stock disc by itself. The restored disc is larger and does not match it. A copy of the stock disc with one
+  digit of its PVD date changed no longer matches the table either, and shows the same black screen: the
+  race is in the original game.
+- **Reproduced in an emulator.** Emulators draw fast, so the race never shows there. The scenario test
+  `tests/test_scenario_ot_race.py` puts a "burner" in front of `DrawOTag` (in dead libgpu code at
+  `0x800BA354`) that prepends two full-VRAM VRAM-to-VRAM copies (GP0 `0x80`, source = destination, nothing changes on screen) to every list. The GPU
+  then reaches the head word late, as on POPS, and Beetle PSX and SwanStation show the black title, select
+  screen and fight. The stock disc goes black on the same burner too.
+
+The fix, `ot_draw_copy` (`tools/cota_ot_copy.S`, 6 instructions and a copy word in libgpu's `SetDrawMode` at
+`0x800BA19C`, which nothing calls), copies the head word into its own word `ot_head_copy` (`0x800BA1B4`) and
+calls `DrawOTag` on the copy. Nothing clears that word, and the next frame end rewrites it only after its
+`DrawSync`, so a deferred `DrawOTag` still finds the frame's list. The three frame-end `jal DrawOTag` go
+through it: `ovl_flush_ot` (`0x80019E54`, `tools/cota_speed.S`) and the stock frame ends at `0x800B9920`
+and `0x800B99AC`. It costs 4 instructions per frame and is on every host, without a gate.
+
+With it PS2 OPL plays without any `CHEATS.TXT` (the release zip still has one, as an option), and the PS3
+plays with no black lines in fights. On PS2 POPS occasional black lines in fights remain, as in the 1998
+disc there. The prototype that was tested on the PS2 and PS3 is byte-identical to the release image.
 
 ## Bugs worth knowing
 
@@ -490,5 +537,6 @@ Found and fixed during development; each has a test now.
   (reserved instruction exception at `0x8001C344`). A test scans every `tools/*.S` for this pattern.
 - **The title text record.** The stock text writer reads 3 header bytes before checking for the `@`
   terminator, so a bare `"@"` record printed program data into RAM: 29 words on every title load in one
-  build, 2,321 in another link layout (a black title in one emulator, and the lead suspect for the black or
-  faint title once seen on PS2). The record is now `"\x00\x00\x00@"`.
+  build, 2,321 in another link layout (a black title in one emulator; first suspected for the black title
+  on PS2, which turned out to be [the frame-end race](#the-black-screen-race)). The record is now
+  `"\x00\x00\x00@"`.

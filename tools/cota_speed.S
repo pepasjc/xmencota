@@ -210,7 +210,7 @@ fl_novsync:
         nop
         lui     $a0, 0x800d
         addiu   $a0, $a0, -21992        /* default OT_A head 0x800caa18 */
-1:      jal     0x800bb020              /* DrawOTag(cur_head) */
+1:      jal     OT_DRAW_COPY            /* DrawOTag(copy of cur_head): tools/cota_ot_copy.S */
         nop
 fl_pick_next:
         lui     $t0, 0x1f80

@@ -1,6 +1,6 @@
 /* psx_ram8.h: safe runtime 2 MB vs. 8 MB PlayStation RAM hardware probe.
  *
- * Derived from the xvsf / mshvsf / mvc / kof96 dual-mode single-disc builds.
+ * For dual-mode (2 MB / 8 MB) single-disc builds.
  * Call once at boot (before crt0 or before touching addresses >= 0x80200000):
  *
  *   static unsigned int probe_word;

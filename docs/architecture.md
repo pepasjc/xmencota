@@ -2,7 +2,7 @@
 
 This page describes how the Restored patch is put together: what it changes on the disc, how its code
 gets control inside the 1998 executable, where that code lives in a RAM that had no free space, how the
-2 MB and 8 MB consoles and PS2 POPS are told apart, and how the image is built from the user's own disc
+2 MB and 8 MB consoles and the PS2 / PS3 hosts are told apart, and how the image is built from the user's own disc
 and arcade set. The features themselves (restored frames, codecs, 60 FPS, loading, voices, opening,
 menus, modes) are described end to end in [patch.md](patch.md). The original engine is in
 [engine.md](engine.md).
@@ -21,7 +21,7 @@ The C and assembly sources cited are in this repository. The Python tools named 
 - [Frame pipelines: 2 MB and 8 MB](#frame-pipelines-2-mb-and-8-mb)
 - [8 MB memory layout](#8-mb-memory-layout)
 - [Memory card save](#memory-card-save)
-- [PS2 POPS](#ps2-pops)
+- [PS2 and PS3](#ps2-and-ps3)
 - [The restored disc](#the-restored-disc)
 - [Build pipeline](#build-pipeline)
 - [The browser patcher](#the-browser-patcher)
@@ -105,9 +105,9 @@ Resident map (from `tools/cota_patch_exe.py`, whose build checks each end):
 | `0x80018B40..0x800196E0` | 2,976 B | `CAVE_LOW2`: achievement strings, result screens | `asm/cota_ach_data.h`, `asm/cota_modes.c` |
 | `0x800196E0..0x80019940` | 608 B | hash table code | `tools/cota_ht.S` |
 | `0x80019940..0x80019C78` | 824 B | DSX stub, 2 MB chase, SPU DMA | `tools/cota_ot_chase.S`, `tools/cota_spu_dma.S` |
-| `0x80019C78..0x80019D38` | 192 B | ARCADE AI reaction roll | `tools/cota_fair_ai.S` |
+| `0x80019C78..0x80019D38` | 192 B | ARCADE AI reaction roll, then `cota_safe_host` (40 B, the PS2 / PS3 host check) | `tools/cota_fair_ai.S`, `tools/cota_host.S` |
 | `0x80019D38..0x80019E04` | 204 B | sprite list cold path | `tools/cota_sprlist.S` |
-| `0x80019E04..0x80019F00` | 252 B | `ovl_flush_ot`, sprite pass priority helper | `tools/cota_overlap.S` |
+| `0x80019E04..0x80019F00` | 252 B | `ovl_flush_ot`, sprite pass priority helper | `tools/cota_speed.S` |
 | `0x80019F00..0x80019F48` | 72 B | CD helpers (single directory search) | `tools/cota_patch_exe.py` |
 | `0x80019F60..0x80019FF0` | 144 B | RAW128 control blocks, preload archive descriptor | `asm/cota_port.c` |
 | `0x80019FF0..0x8001A000` | 16 B | shared flags ([below](#shared-state-words)) | |
@@ -117,6 +117,7 @@ Resident map (from `tools/cota_patch_exe.py`, whose build checks each end):
 | `0x8001C35C..0x80020360` | 16 KB | Sentinel's buffer: used only at run time as the tile staging area, never written by static patches | `tools/cota_overlap.S` |
 | `0x80020EC0..0x80025A90` | 19,408 B | `CAVE_MAIN`: the C program | `asm/*.c`, `common/ex_ach/*.c` |
 | `0x80025A90..0x80025CD4` | 580 B | palette conversion and upload | `tools/cota_speed.S` |
+| `0x800BA19C..0x800BA1B8` | 28 B | `ot_draw_copy` and its head-word copy `ot_head_copy` (`0x800BA1B4`), in libgpu's never-called `SetDrawMode` | `tools/cota_ot_copy.S` |
 | `0x800260F0`, `0x80026B00` | 440 + 276 B | Sentinel and normal sprite list loops, in place | `tools/cota_sprlist.S` |
 | `0x800DAB00..0x800DC700` | 7 KB | sprite scratch (used-tile list, miss queue, Huffman buffer), moved to the unused top of the OT buffer | |
 | `0x800EBC00..0x800F4000` | 33 KB | `.init_ovl`, in `B\INIT.BIN` | `asm/*.c`, `common/ex_ach/*.c` |
@@ -154,9 +155,11 @@ Grouped by purpose. "Code" is where the new code is.
 | `0x80026E7C`, `0x80026EF0` | | staging start and finish | `tools/cota_overlap.S` |
 | `0x800B49B0` | palette upload and `DrawSync` in the render routine | `ovl_b49b0`: deferred | `tools/cota_overlap.S` |
 | `0x800203D0` | `DrawSync(0)` before sprite decode | removed (release: `pops_drawsync`) | `asm/cota_pops.c` |
-| `0x800B9884` | `LoadImage` | `pio_upload_tile`: GP0 `0xA0` by CPU | `tools/cota_dsm.S` |
-| `0x800B9974` | flush | `ovl_flush_ot` | `tools/cota_overlap.S` |
-| `0x800B99FC` | VBlank flip | `ovl_vblank`: flip only when DMA2 and the GPU are idle | `tools/cota_overlap.S` |
+| `0x800B9884` | `LoadImage` | `pio_upload_tile`: GP0 `0xA0` by CPU (release: `pops_tile`) | `tools/cota_dsm.S` |
+| `0x800B9974` | flush | `ovl_flush_ot` | `tools/cota_speed.S` |
+| `0x800B99FC` | VBlank flip | `ovl_vblank`: flip only when DMA2 and the GPU are idle (release: `pops_vblank`) | `tools/cota_overlap.S` |
+| `0x800B9920`, `0x800B99AC` | `jal DrawOTag` of the stock frame ends | `jal ot_draw_copy` ([frame-end race fix](#the-frame-end-race-fix)) | `tools/cota_ot_copy.S` |
+| `0x80019E54` | | `ovl_flush_ot`'s `DrawOTag` call is `jal ot_draw_copy` | `tools/cota_speed.S` |
 | `0x800B5D28`, `0x800B5DF0` | palette convert, upload | `fast_palconv`, `fast_palup` | `tools/cota_speed.S` |
 | `0x80012014` | sprite pass | `turbo_sprot` | `tools/cota_ot_turbo.S` |
 | `0x8001003C`, `0x80010044`, `0x800113B8`, `0x800108F8` | background emitters | `turbo_bg1`, `turbo_bg2`, `turbo_bg3` | `tools/cota_ot_turbo.S` |
@@ -337,26 +340,75 @@ read is in flight. A failed step is retried after 60 frames, three times; a miss
 every 240 frames. A save from the earlier 32-achievement build is upgraded in place. Card I/O that needs
 a big buffer uses `0x801C0000`, which is free only on the title screen.
 
-## PS2 POPS
+## PS2 and PS3
 
-POPS is the PS1 emulator on PS2 (used through POPStarter and OPL). `psx_on_pops()`
-(`common/ps1/psx_host.h`) reads the COP0 PRid register: `0x200` under POPS, `0x2` on a PS1 and on PS1
-emulators and FPGA cores. `asm/cota_pops.c` puts a gate in front of each hook that POPS handles badly:
+POPS is the PS1 emulator on PS2 (used through POPStarter and OPL); a PS2 also plays PS1 discs in its own
+PS1 mode, and a PS3 through its PS1 emulator (`ps1_netemu`, e.g. a PSX ISO started with webMAN). These
+hosts take one profile, the *safe host* profile, decided by one routine, `cota_safe_host`
+(`tools/cota_host.S`, 40 B after `cota_fair_ai.S` in the ARCADE AI cave, linked into the C program as an
+absolute symbol). It returns 1 when:
 
-| Gate | Sites | On POPS |
+- COP0 PRid reads `0x200`: PS2 POPS (a PS1, PS1 emulators and FPGA cores read `0x2`), or
+- the BCD BIOS date word at `0xBFC00100` is `0x20010000` or later: a PS2 or PS3 PS1-mode ROM. Every PS1
+  BIOS is dated 2000 or earlier; the PS3's `ps1_rom.bin` is dated `0x20030623`. POPS itself reports
+  `0x19951204`, so the PRid test is still needed.
+
+It is one `mfc0` and one BIOS ROM read, clobbers only `$v0` and `$v1`, uses no stack and stores nothing, so
+it can be called from the VBlank callback. A PSP or PS Vita (Adrenaline) running a PS1 EBOOT passes
+neither test and runs the full PS1 profile. The same rule is in `common/ps1/psx_host.h` (`psx_on_pops()`,
+`psx_on_ps23_rom()`) for other pepasoft patches.
+
+`asm/cota_pops.c` puts a gate in front of each hook these hosts handle badly. Each asm stub saves `$ra` in
+`$t9`, calls `cota_safe_host` and branches (`SAFE_HOST_TEST_NOT`, 5 words, the size of the RC3 PRid-only
+test, because `.main` and `.fdx` are nearly full); the C gates in `common/ex_ach/ex_ach.c` call it through
+`safe_host()`:
+
+| Gate | Sites | On a safe host |
 |---|---|---|
 | flip | `0x800B99FC` (`pops_vblank`) | stock VBlank flip |
 | sync | `0x800B49B0` (`pops_b49b0`), `0x800203D0` (`pops_drawsync`) | stock palette upload and `DrawSync` every frame: no staging, no chase, no `OT_B` |
 | pio | `0x800B9884` (`pops_tile`) | stock `LoadImage` tile upload |
-| card | `common/ex_ach/ex_ach.c` | no memory card I/O; EX OPTIONS says NOT SAVED ON PS2 |
-| ach | `common/ex_ach/ex_ach.c` | no achievement checks or banners; the page says NOT AVAILABLE ON PS2 |
+| card | `common/ex_ach/ex_ach.c` | no memory card I/O; EX OPTIONS says NOT SAVED ON PS2/PS3 |
+| ach | `common/ex_ach/ex_ach.c` | no achievement checks or banners; the page says NOT AVAILABLE ON PS2/PS3 |
 
-On every other host the gates jump straight to the custom code. The release profile gates all five. The
-native opening runs in slow motion under POPS, so `XMOVIE_N.EXE` has a gate too: `pops_open`
-(`0x800F11E0`) sends POPS to the stock movie player with entry 3 (`DEMO4.STR`), whose sectors hold a copy
-of the original `DEMO1.STR`, and `pops_crt0` (`0x800F1204`) clears the BSS only up to the stock player's
-end (`0x8013CE38`) instead of over the opening player at `0x80116000`. POPStarter also needs a
-`CHEATS.TXT` with `$SAFEMODE` and `$COMPATIBILITY_0x04`.
+On every other host the gates jump straight to the custom code. The release profile gates all five
+(`.main` keeps 12 bytes free with it). The native opening runs in slow motion under POPS, so
+`XMOVIE_N.EXE` has two stubs too, written into the PROBE / MARVEL logo code that the opening patch skips
+(`0x800F11E0..0x800F1290`). They are hand-assembled by the build, as `XMOVIE_N.EXE` is not linked with the
+C program, and carry their own copy of the same date and PRid test:
+
+- `pops_open` (`0x800F11E0`, 13 words), called from `0x800F146C` instead of the stock `DEMO1.STR` call:
+  on a safe host it tail-jumps to the stock movie player (`0x800F12B0`) with entry 3 (`DEMO4.STR`, whose
+  sectors hold a copy of the original `DEMO1.STR`), otherwise to the opening player at `0x80116000`;
+- `pops_crt0` (`0x800F1214`, 14 words), jumped to from CRT0's BSS clear (`0x800F1560`): on a safe host
+  the BSS is cleared up to the stock player's end (`0x8013CE38`), otherwise only up to the opening player
+  at `0x80116000`.
+
+`CHEATS.TXT` is no longer needed on POPStarter since [the frame-end race fix](#the-frame-end-race-fix).
+
+### The frame-end race fix
+
+`tools/cota_ot_copy.S` (every host, no gate). The 1998 frame ends call `DrawOTag` on the list head and then
+clear that head at once ([engine.md](engine.md#the-frame-end-race)); on a slow GPU the deferred
+`DrawOTag` finds an empty list. `ot_draw_copy` copies the head word into `ot_head_copy` and calls
+`DrawOTag` on the copy:
+
+```
+ot_draw_copy:              # 0x800BA19C (libgpu SetDrawMode, never called)
+    lw    $t1, 0($a0)      # head word: next pointer, length 0
+    lui   $t0, 0x800C
+    addiu $t0, $t0, -0x5E4C  # ot_head_copy = 0x800BA1B4
+    sw    $t1, 0($t0)
+    j     0x800BB020       # DrawOTag(&ot_head_copy)
+    move  $a0, $t0
+ot_head_copy: .word 0x00FFFFFF   # terminator until the first frame
+```
+
+Nothing in the executable, its `B\*.BIN` overlays or the `.init_ovl` reaches `0x800BA19C..0x800BA580`
+(checked by the build tests). The three frame-end `jal DrawOTag` call it instead: `0x80019E54` in
+`ovl_flush_ot` (`tools/cota_speed.S`) and the stock `0x800B9920` and `0x800B99AC`. There are no other
+`DrawOTag` calls; the opening player writes GP0 directly. The full story is in
+[patch.md](patch.md#the-black-screen-race).
 
 ## The restored disc
 
@@ -371,12 +423,12 @@ end (`0x8013CE38`) instead of over the opening player at `0x80116000`. POPStarte
 | `SLUS_000.44` | LBA 85687, 1,165,312 B (boot cards appended) |
 | `VIDEO\DEMO2.STR` sectors | `OPENING.PAK`, 399,732 B |
 | `VIDEO\DEMO1.STR` | video sectors (7 of 8) carry the opening's tile stream; the music sectors are untouched |
-| `VIDEO\DEMO4.STR` sectors | a copy of the original `DEMO1.STR`, for POPS |
+| `VIDEO\DEMO4.STR` sectors | a copy of the original `DEMO1.STR`, for PS2 / PS3 |
 
 Files that moved past the old end of the data are relocated in the ISO 9660 directory; every rewritten
 sector gets its MODE2 Form 1 EDC/ECC. Track 1 grows by 3,821 sectors (track 2 moves from 18:21:10 to
 19:12:06 in the `.cue`) and the 18 CD audio tracks are copied unchanged after it. The image is 541,185,792
-bytes and every build gives the same SHA-1, `d971129d647d4c0a903197220c3cda9c3dcf9572`.
+bytes and every build gives the same SHA-1, `ba4b97786e7f5d3f9563d8893ee407215c1a1120`.
 
 ## Build pipeline
 

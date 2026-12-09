@@ -16,6 +16,13 @@ First public release. Everything in it is described in the [release notes](RELEA
 - Survival and Group Battle; Juggernaut, Magneto and Akuma on a third select row.
 - EX OPTIONS (ARCADE FRAMES, HIDDEN CHARACTERS, ARCADE AI, INFINITE X-POWER, ACHIEVEMENT POPUP, FPS
   METER) and 40 built-in achievements (600 points), saved to the memory card.
-- PS2 POPStarter / OPL profile: detected at boot, with `CHEATS.TXT` (`$SAFEMODE`, `$COMPATIBILITY_0x04`).
+- PS2 / PS3 safe profile: PS2 POPStarter / OPL (COP0 PRid `0x200`) and the PS1 mode of a PS2 or PS3 (BIOS
+  date 2001 or later) are detected at boot and take the stock code for the hooks they handle badly; no
+  memory card saves or achievements there, the original opening movie.
+- The 1998 frame end's `DrawOTag` / `ClearOTag` race fixed on every console (`ot_draw_copy`): PS2 OPL
+  plays without `CHEATS.TXT`, the PS3 shows the menu and plays with no black lines in fights.
 - Fixes: the port's signed sprite-size load, ARCADE FRAMES OFF player-2 freeze, NOW LOADING over the
   title menu, the X-Power maximum (142), a branch in a delay slot in the sprite code.
+- Tested on a PS1 with PSIO, a PS2 with OPL (no `CHEATS.TXT`), a PS3 with webMAN (PSX ISO) and a PS Vita
+  with Adrenaline (a pop-fe EBOOT, every feature). Image SHA-1 `ba4b97786e7f5d3f9563d8893ee407215c1a1120`
+  (541,185,792 bytes).

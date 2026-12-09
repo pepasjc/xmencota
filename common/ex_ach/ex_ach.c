@@ -4,14 +4,23 @@
  */
 #include "ex_ach.h"
 #if defined(POPS_CARD) || defined(POPS_OSD) || defined(POPS_ACH)
-#include "psx_host.h"   /* PS2 POPS gates (asm/cota_pops.c, tools/cota_patch_exe.py pops_gates) */
+/* safe_host(): 1 on PS2 POPS (COP0 PRid 0x200) or a PS2 / PS3 PS1-mode ROM (BIOS date word >= 0x20010000), where the
+ * gates below take the no-card / no-OSD / no-achievement path.  One check for every gate: tools/cota_host.S
+ * cota_safe_host (also behind the asm stubs in asm/cota_pops.c; tools/cota_patch_exe.py pops_gates).
+ * PSX_HOST_FORCE_POPS (COTA_FORCE_POPS test variant): every host is safe. */
+#ifdef PSX_HOST_FORCE_POPS
+static inline int safe_host(void) { return 1; }
+#else
+extern int cota_safe_host(void);
+#define safe_host() cota_safe_host()
+#endif
 #endif
 
-/* POPS_ACH: under PS2 POPS no achievements at all: port_tick / modes_tick get ach_en = 0 (every ex_ach_unlock caller
+/* POPS_ACH: on PS2 / PS3 no achievements at all: port_tick / modes_tick get ach_en = 0 (every ex_ach_unlock caller
  * checks it, so nothing unlocks and no popup is queued) and the ACHIEVEMENTS page says so */
 static inline int ach_off(void) {
 #ifdef POPS_ACH
-    return psx_on_pops();
+    return safe_host();
 #else
     return 0;
 #endif
@@ -299,7 +308,7 @@ static void mc_load(void) {
 
 static __attribute__((noinline)) void mc_card_tick(void) {
 #ifdef POPS_CARD
-    if (psx_on_pops()) return;     /* POPS: no memory card I/O (open/read/firstfile/_card_write) */
+    if (safe_host()) return;       /* PS2 / PS3: no memory card I/O (open/read/firstfile/_card_write) */
 #endif
     uint8_t mode = port_card_mode();
     if (mode >= 2u) {
@@ -329,8 +338,8 @@ uint8_t ex_mc_state(void) {
 
 const char *ex_mc_text(void) {
 #ifdef POPS_CARD
-    static const char pops_mc[] __attribute__((section(".rodata.init_ovl.pops"))) = "NOT SAVED ON PS2";
-    if (psx_on_pops()) return pops_mc;
+    static const char pops_mc[] __attribute__((section(".rodata.init_ovl.pops"))) = "NOT SAVED ON PS2/PS3";
+    if (safe_host()) return pops_mc;
 #endif
     static char saved[] = "SAVED: MEMORY CARD 1";
     static const char *const err[2] = { "NO MEMORY CARD", "MEMORY CARD FULL" };
@@ -515,8 +524,8 @@ static __attribute__((noinline)) void draw_achievements(void) {
 
     osd_text_spaced(80, 12, "ACHIEVEMENTS", OSD_PAL_GOLD);
     if (ach_off()) {
-        static const char na[] __attribute__((section(".rodata.init_ovl.pops"))) = "NOT AVAILABLE ON PS2";
-        osd_text(96, 96, na, OSD_PAL_CYAN);
+        static const char na[] __attribute__((section(".rodata.init_ovl.pops"))) = "NOT AVAILABLE ON PS2/PS3";
+        osd_text(80, 96, na, OSD_PAL_CYAN);    /* 24 chars x 8 px, centred in 352 */
         static const char back[] __attribute__((section(".rodata.init_ovl.pops"))) = "TRI:BACK";
         osd_text(144, 204, back, OSD_PAL_CYAN);
         return;
@@ -623,7 +632,7 @@ void ex_ach_render_hook(int a0) {
               (uint8_t)(g_st.opts[OPT_INFSUPER] == 0u && !ach_off()), g_st.opts[OPT_FAIR_AI]);
 
 #ifdef POPS_OSD
-    if (psx_on_pops()) {           /* POPS: no card I/O and no OSD primitives at all (title menu text too) */
+    if (safe_host()) {             /* PS2 / PS3: no card I/O and no OSD primitives at all (title menu text too) */
         port_orig_flush_ot(a0);
         return;
     }

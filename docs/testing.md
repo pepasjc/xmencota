@@ -41,9 +41,9 @@ Last full run before the release, with no skip:
 
 | Layer | Tests | Result |
 |---|---:|---|
-| unit | 42 | all pass |
-| build | 17 | all pass |
-| scenario | 24 | all pass |
+| unit | 43 | all pass |
+| build | 18 | all pass |
+| scenario | 34 | all pass |
 
 ## Methods
 
@@ -59,7 +59,8 @@ stored value:
 - the 2 MB chase against the single-buffer drawing order, same savestate, pixel for pixel;
 - the command-line builder, the numba kernels, the WebAssembly kernels and the browser page against
   each other and the release SHA-1;
-- the POPS-gated build against the stock paths, the release build on a PS1 host against the custom paths.
+- the PS2 / PS3 profile against the stock paths, the release build on a PS1 host against the custom paths;
+- the release on a slow GPU against the stock disc on the same slow GPU, with and without the frame-end fix.
 
 **Models of the game.** Some checks run a small model of a stock routine over the built image, for
 example the title text writer, to prove the patched data does what the game's code will do with it.
@@ -69,7 +70,7 @@ and cached outside the repository; only metrics are compared.
 
 **Reproducing bugs.** Every bug fixed during development got a test that failed before the fix (the
 ARCADE FRAMES OFF freeze, NOW LOADING over the menu, the full-OT crash, the title text record, the branch
-in a delay slot).
+in a delay slot, the frame-end OT race).
 
 ## Layer 1: unit
 
@@ -86,8 +87,8 @@ No disc image, no emulator, no arcade set.
 | | `test_fdx_c_layout_matches_packer` | the packed layout matches the C structs in `asm/cota_port.c` |
 | `test_build.py` | `test_sound_banks_upload_by_dma` | the `SpuWrite` call goes to `spu_write_fast`, which fits before the ARCADE AI code |
 | | `test_asm_has_no_branch_in_a_delay_slot` | no `tools/*.S` has a branch in a branch delay slot |
-| `test_pops.py` | `test_pops_gate_names` | POPS gate names and aliases |
-| | `test_xmovie_pops_stubs` | the `XMOVIE_N.EXE` stubs read COP0 PRid and compare with `0x200`; the forced variant only drops the branch |
+| `test_pops.py` | `test_pops_gate_names` | PS2 / PS3 gate names and aliases |
+| | `test_xmovie_pops_stubs` | the two `XMOVIE_N.EXE` stubs, run in pepa's R3000 interpreter as on each host model (below): a safe host plays the stock movie and clears the stock BSS, a PS1 the restored opening; the forced variant only drops the PS1 branches |
 | `test_opening_src.py` | `test_pen_luts_and_ps1_tiles_agree` | CPS2 pen tables agree with the PS1 tile layout |
 | | `test_colours_brightness` | CPS2 colour and brightness conversion |
 | | `test_find_rows_segments` | palette row lookup in the program ROM |
@@ -108,7 +109,8 @@ Needs the user's own disc dump and arcade set; skips without them.
 | | `test_p2_stock_frame_remaps_follow_p2_layout` | player 2's remap tables follow player 2's own file layout |
 | | `test_every_sprite_bank_uses_the_fast_codec` | every fighter bank, Sentinel's included, is DSM1; no DSX left |
 | | `test_title_menu_text_record_stores_nothing` | a model of the stock text writer, run over the built title, writes nothing past the record header |
-| `test_pops.py` | `test_release_image_has_pops_profile` | each gated hook in the release goes through a PRid stub |
+| | `test_every_frame_end_drawotag_goes_through_ot_draw_copy` | `ot_draw_copy` sits in dead libgpu code (nothing in the executable, its overlays or `.init_ovl` reaches `0x800BA19C..0x800BA580`) and every frame-end `DrawOTag` call (`0x80019E54`, `0x800B9920`, `0x800B99AC`) goes through it |
+| `test_pops.py` | `test_release_image_has_pops_profile` | each gated hook in the release goes through a stub that calls `cota_safe_host`; `cota_safe_host` and every stub, run in the R3000 interpreter on each host model, take the stock path exactly on a safe host |
 | | `test_pops_none_build_has_no_gate` | a build without the POPS profile has no gate code |
 | | `test_release_xmovie_has_pops_opening_gate` | the release `XMOVIE_N.EXE` has the opening gate, and `DEMO4.STR`'s sectors hold the original opening |
 | `test_opening_src.py` | `test_recipe_renders_the_emulator_files`, `test_track_renders_the_recorded_frames` | the recipe plus the user's `xmcota.zip` give exactly the frames the emulator gave (digests in the recipe), for the scenes and for every recorded frame |
@@ -133,12 +135,29 @@ SwanStation runs 2 MB and 8 MB.
 | `test_scenario_perf.py` | SwanStation | frame rate thresholds; chase pixel identity; full-OT no-crash (below) |
 | `test_scenario_loads.py` | SwanStation 2 MB | sound banks land in SPU RAM byte-exact (with and without an I/O tail); select load under 440 frames and battle load under 1,220 (measured 411 and 1,156; 485 and 1,351 with I/O uploads) |
 | `test_scenario_opening_match.py` | SwanStation, FBNeo | the native opening against the arcade, frame by frame (below) |
-| `test_scenario_pops.py` | Beetle 2 MB | the POPS profile forced on: boot, title (golden) and a battle on the stock paths, and the original opening movie frame for frame; the release image on a PS1 host keeps every custom path, unlocks achievements and uses the memory card |
+| `test_scenario_pops.py` | Beetle 2 MB | the PS2 / PS3 profile forced on: boot, both boot cards, title (golden) and a battle on the stock paths, and the original opening movie frame for frame; the release image on a PS1 host keeps every custom path, unlocks achievements and uses the memory card; the release on a BIOS re-dated as the PS3's (`0x20030623`) takes the whole safe profile (no card, no achievements, no chase, the original opening movie); the date boundary: 2000 is a PS1, 2001 is safe |
+| `test_scenario_ot_race.py` | Beetle 2 MB, SwanStation 8 MB | the frame-end race on a slow GPU (below): the release draws the title, select and a fight on Beetle 2 MB, SwanStation 8 MB and the forced PS2 / PS3 profile, with every `DrawOTag` on the copied head; the stock disc goes black on the same slow GPU and is drawn with the release's `ot_draw_copy` words poked in |
 | `test_scenario_popups.py` | SwanStation | the recording flag hides the banner but keeps the unlock |
 | `test_opening_src.py` (scenario part) | FBNeo | recording the opening again from a fresh emulator session reproduces the recipe |
 
 Emulators never report the POPS PRid, so the POPS paths run through a test variant built with
-`COTA_FORCE_POPS=1`, which takes them on every host.
+`COTA_FORCE_POPS=1`, which takes them on every host. The BIOS date path runs on the release image itself:
+the test boots it on a copy of the user's PS1 BIOS with only the date word at `0x100` changed (kept in the
+scratch directory, never in the repository).
+
+**Host models.** The unit and build checks of the host test run the code in pepa's R3000 interpreter with
+the PRid and BIOS date of a PS1 (1995, and the newest, 2000), PS2 POPS (PRid `0x200`, date 1995), the first
+PS2 date (2001) and the PS3's ROM (`0x20030623`).
+
+### Slow GPU
+
+Emulators draw fast, so the frame-end race never shows there. `test_scenario_ot_race.py` puts a burner in
+front of `DrawOTag` (in dead libgpu code at `0x800BA354`): it prepends two full-VRAM VRAM-to-VRAM copies
+(GP0 `0x80`, source = destination, the picture is unchanged) to every list, so DMA channel 2 reaches the
+caller's head word late, as on PS2 POPS without `$COMPATIBILITY_0x04`. It counts the `DrawOTag` calls whose
+list does not start at `ot_head_copy` and checks that each screen is drawn. On RC4 (before the fix) the
+title, select and 2 MB fight were black on Beetle and SwanStation, with uncopied calls; on 1.0 every screen
+is drawn and no call is uncopied.
 
 ### Performance thresholds
 
@@ -187,15 +206,25 @@ Started by hand, not part of `pepa check`; their results are in [performance.md]
 
 ## Hardware
 
-**PS1 with PSIO.** Used during development; a 1.0 release candidate passed a full play-test on it, and the final image (SHA-1 `d971129d…`) was checked there for the boot cards. The patch writes no code
-below `0x80010000`, where the BIOS and PSIO keep data, and keeps the loader's VBlank waits.
+**PS1 with PSIO.** Used during development; release candidates passed a full play-test on it, and the
+final image (SHA-1 `ba4b9778…`) was play-tested there. The patch writes no code below `0x80010000`, where
+the BIOS and PSIO keep data, and keeps the loader's VBlank waits.
 
 **MiSTer.** Boot, title and attract screens were checked during development.
 
-**PS2 with POPStarter / OPL.** Playable with `CHEATS.TXT` (`$SAFEMODE`, `$COMPATIBILITY_0x04`). Without it
-the menu is black and the picture blinks. With it: occasional black lines in fights, slightly more often
-than in the original game, which shows them on POPS too; no slowdown. Which custom hooks POPS handles
-badly was found on the PS2 with a set of bisect images, one gate each.
+**PS2 with POPStarter / OPL.** The final image plays without any `CHEATS.TXT` (the one in the release zip,
+`$SAFEMODE` and `$COMPATIBILITY_0x04`, is optional). Occasional black lines in fights, as in the original
+game on POPS; no slowdown. Up to RC4 the image needed `CHEATS.TXT`: without it the menu was black and the
+picture blinked, the frame-end race ([patch.md](patch.md#the-black-screen-race)). Which custom hooks POPS
+handles badly was found on the PS2 with a set of bisect images, one gate each.
+
+**PS3 with webMAN (PSX ISO).** The final image takes the safe profile by the BIOS date and plays, with no
+black lines in fights.
+
+**PS Vita with Adrenaline.** A PS1 EBOOT of the final image made with pop-fe (which converts the CD audio
+to ATRAC3) runs with every feature: achievements, memory card saves, the restored opening.
+
+The image tested on the PS2 and PS3 was a prototype byte-identical to the release.
 
 ## What stays manual
 

@@ -257,6 +257,20 @@ Every emitter appends at the primitive pointer and links the previous tail to th
 list runs through strictly increasing addresses. (This was checked over 1,104 frames of a heavy scene, and
 it is what lets the patch write the next frame behind the DMA on 2 MB; see [patch.md](patch.md#chase-the-dma).)
 
+### The frame-end race
+
+Both stock frame ends, `0x800B9908` and `0x800B9970`, call `DrawOTag(0x800CAA18)` (`jal 0x800BB020` at
+`0x800B9920` and `0x800B99AC`) and then at once empty that same head word with `ClearOTag(0x800CAA18, 1)`
+(`0x800B9930`, `0x800B99BC`). libgpu's command queue (`0x800BC8B8`) does not start a `DrawOTag` while DMA
+channel 2 is still busy: it stores only the pointer (no copy of the list) and starts the transfer later.
+The DMA reads the head word only when it gets there. On a PS1 the GPU is always done in time and the head
+is read before the clear. On a slower GPU the deferred `DrawOTag` finds the head already reset to the
+terminator, so the list ends at once and the whole frame is lost. That is what PS2 POPS shows without
+POPStarter's `$COMPATIBILITY_0x04` (a black title menu, a blinking picture), and what a PS3 shows. The
+1998 disc has the race; POPStarter hides it by recognising the disc in a built-in table and applying
+`$COMPATIBILITY_0x04` by itself. The patch removes the race
+([patch.md](patch.md#the-black-screen-race)).
+
 The sprite pass and the background emitters write a `POLY_FT4` (textured quad, 40 bytes) or a sprite packet
 per 16x16 or 8x8 tile, with a texture page change in between when the page differs. The emitters are the
 unoptimised compiler output: about ten registers saved per call, one `jal` per tile into a tile emitter,

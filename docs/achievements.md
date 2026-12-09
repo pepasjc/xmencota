@@ -25,7 +25,7 @@ Rules common to all of them:
   mode (and Survival and Group Battle, which run on them).
 - **"In Arcade"** below means game mode 2 with no EX mode active: Survival and Group Battle do not count
   as Arcade.
-- They are off in the attract demo, while INFINITE X-POWER is on, and under PS2 POPS.
+- They are off in the attract demo, while INFINITE X-POWER is on, and on PS2 / PS3 (POPS and PS1 mode).
 - A "perfect" round or "full life" means player 1 still has 143 life.
 - A KO win means player 2's life reached 0 while player 1 was still standing; rounds won on time do not
   count as KO wins. A match win is player 1 reaching two rounds won (or the match win counter going up).
@@ -88,7 +88,8 @@ Group Battle.
   written (no card, card full) the head reads UNLOCKED (NOT SAVED).
 - **ACHIEVEMENTS page.** From the title: the unlocked count and points out of the total, eight entries
   per page with their points and state, and the selected entry's description and LOCKED / UNLOCKED, plus
-  the memory card status. Under PS2 POPS the page says NOT AVAILABLE ON PS2.
+  the memory card status. On PS2 POPS and in the PS1 mode of a PS2 or PS3 the page says NOT AVAILABLE ON
+  PS2/PS3.
 
 Everything is drawn as GPU primitives in the game's own OT with the game's `XFONT.DAT` font, so it costs
 no extra frame.

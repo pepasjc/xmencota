@@ -123,7 +123,7 @@ with about 1 GB of free memory; the build takes about a minute and a half.
 
 The result is `X-Men - Children of the Atom (USA) [Restored v1.0].bin` / `.cue`, one image for 2 MB
 and 8 MB consoles. The page checks it against the release: SHA-1
-`d971129d647d4c0a903197220c3cda9c3dcf9572` (541,185,792 bytes).
+`ba4b97786e7f5d3f9563d8893ee407215c1a1120` (541,185,792 bytes).
 
 A command-line builder that makes the same image will be published together with pepa-tools, the
 toolkit it is built on.
@@ -136,23 +136,32 @@ toolkit it is built on.
   DuckStation) or a MiSTer set up for it.
 - **MiSTer:** boot, title and attract screens were checked during development.
 - **PS1 hardware:** the final image was play-tested on a PS1 with a PSIO.
-- **PS2 (POPStarter / OPL):** playable with a `CHEATS.TXT` (see below). On PS2 the disc's original
-  opening movie plays instead of the restored one.
+- **PS2 (POPStarter / OPL):** tested, plays without any `CHEATS.TXT` (see below). On PS2 the disc's
+  original opening movie plays instead of the restored one.
+- **PS3 (webMAN, PSX ISO):** tested, plays with the same safe profile as on PS2 POPS (see below), with
+  no black lines in fights. A PS2 playing the disc in its PS1 mode takes the same profile.
+- **PSP / PS Vita (Adrenaline):** tested as a PS1 EBOOT (e.g. made with pop-fe, which converts the
+  CD audio to ATRAC3) on a PS Vita: every feature works (achievements, saves, restored opening).
 
-## PS2 (POPStarter / OPL)
+## PS2 (POPStarter / OPL) and PS3
 
-- Put `CHEATS.TXT` (the release zip has it in `PS2 OPL/`; the name in upper case) in the game's
-  POPStarter folder, `POPS/<VCD name without .VCD>/`. It holds two lines: `$SAFEMODE` and
-  `$COMPATIBILITY_0x04`. Without it the menu is black and the picture blinks.
-- The image detects POPS when it starts and then turns off what POPS handles badly or what has no use
-  there: achievements (no checks, no unlock banners; the ACHIEVEMENTS page says NOT AVAILABLE ON PS2),
+- PS2 POPS needs no `CHEATS.TXT`. The release zip still has one in `PS2 OPL/` (two lines,
+  `$SAFEMODE` and `$COMPATIBILITY_0x04`); you can put it (name in upper case) in the game's
+  POPStarter folder, `POPS/<VCD name without .VCD>/`, but it is optional. (The original game ends each
+  frame with a race that POPS loses without `$COMPATIBILITY_0x04`: a black menu and a blinking picture.
+  This image fixes the race, on every console.)
+- The image detects PS2 POPS, and the PS1 mode of a PS2 or PS3 (by its BIOS date), when it starts and
+  then turns off what those hosts handle badly or what has no use there: achievements (no checks, no
+  unlock banners; the ACHIEVEMENTS page says NOT AVAILABLE ON PS2/PS3),
   memory card saves (EX OPTIONS work but are not saved), and three of the 2 MB speed-ups in favour of
   the original game's code (the screen flip, the order of drawing and waiting for the GPU, and how
   graphics are uploaded). The restored frames, the 60 FPS mode, hidden characters, Survival and Group
   Battle stay on. The FPS meter (EX OPTIONS) stays available.
 - The opening is the disc's original opening movie: the restored opening plays in slow motion under
   POPS.
-- Known: occasional black lines in fights, slightly more often than in the original game, which shows them on POPS too. No slowdown.
+- On PS3 nothing needs to be set up: the image takes this profile by itself. Tested with webMAN
+  (PSX ISO): no black lines in fights.
+- Known on PS2 POPS: occasional black lines in fights, as in the original game on POPS. No slowdown.
 
 ## Known issues
 

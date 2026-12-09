@@ -92,20 +92,29 @@ because the menus, screens and stages are loaded into memory then.
 
 ## Where it runs
 
-- **PS1 with 2 MB RAM**: a burned disc or an optical drive emulator such as PSIO, and emulators
-  without the RAM expansion (SwanStation, DuckStation, Beetle PSX).
+- **PS1 with 2 MB RAM**: a burned disc or an optical drive emulator such as PSIO (the final image was
+  play-tested on a PS1 with PSIO), and emulators without the RAM expansion (SwanStation, DuckStation,
+  Beetle PSX).
 - **8 MB RAM emulators and FPGA** (SwanStation and DuckStation with "Enable 8MB RAM", MiSTer set up for
-  it): detected at boot. The title screen then shows `8MB RAM`.
-- **PS2 with POPStarter / OPL**: playable with a `CHEATS.TXT` in the game's POPStarter folder,
-  `POPS/<VCD name without .VCD>/`, holding two lines: `$SAFEMODE` and `$COMPATIBILITY_0x04` (the release
-  zip has it in `PS2 OPL/`; the name in upper case). Without it the menu is black and the picture blinks.
-  The image detects POPS when it starts and turns off achievements (the ACHIEVEMENTS page says NOT
-  AVAILABLE ON PS2), memory card saves (EX OPTIONS work but are not saved) and three of the 2 MB
-  speed-ups (the screen flip, the order of drawing and waiting for the GPU, and how graphics are
-  uploaded), in favour of the original game's code. The disc's original opening movie plays instead of
-  the restored opening, which runs in slow motion under POPS. The restored frames, the 60 FPS mode, the
-  hidden characters, Survival and Group Battle stay on. Known: occasional black lines in fights,
-  slightly more often than in the original game, which shows them on POPS too.
+  it): detected at boot. The title screen then shows `8MB RAM`. On MiSTer, boot, title and attract were
+  checked during development.
+- **PS2 with POPStarter / OPL**: tested, plays as it is, no `CHEATS.TXT` needed. (The release zip still
+  has one in `PS2 OPL/`, `$SAFEMODE` and `$COMPATIBILITY_0x04`, as an option for the game's POPStarter
+  folder `POPS/<VCD name without .VCD>/`.) The image detects PS2 POPS when it starts and turns off
+  achievements (the ACHIEVEMENTS page says NOT AVAILABLE ON PS2/PS3), memory card saves (EX OPTIONS work
+  but are not saved) and three of the 2 MB speed-ups (the screen flip, the order of drawing and waiting
+  for the GPU, and how graphics are uploaded), in favour of the original game's code. The disc's original
+  opening movie plays instead of the restored opening, which runs in slow motion under POPS. The restored
+  frames, the 60 FPS mode, the hidden characters, Survival and Group Battle stay on. Known: occasional
+  black lines in fights, as in the original game on POPS.
+- **PS3 (webMAN, PSX ISO)**: tested; nothing to set up. The image recognises the PS3's PS1 mode by its
+  BIOS date and takes the same safe profile as on PS2 POPS. No black lines in fights. A PS2 playing the
+  disc in its own PS1 mode takes the same profile.
+- **PSP / PS Vita (Adrenaline)**: tested on a PS Vita as a PS1 EBOOT made with pop-fe (which converts the
+  CD audio to ATRAC3): every feature works, achievements, saves and the restored opening included.
+
+Up to RC4 the PS2 needed `CHEATS.TXT` and the PS3 showed a black menu: the 1998 game ends each frame with
+a race that a slow GPU loses. 1.0 fixes the race on every console ([docs/patch.md](docs/patch.md#the-black-screen-race)).
 
 ## What you need
 
@@ -130,7 +139,7 @@ The patched result:
 
 | Image | Size | SHA-1 |
 |---|---:|---|
-| `X-Men - Children of the Atom (USA) [Restored v1.0].bin` | 541,185,792 bytes | `d971129d647d4c0a903197220c3cda9c3dcf9572` |
+| `X-Men - Children of the Atom (USA) [Restored v1.0].bin` | 541,185,792 bytes | `ba4b97786e7f5d3f9563d8893ee407215c1a1120` |
 
 There is one image for 2 MB and 8 MB consoles.
 
@@ -156,9 +165,9 @@ Burn or load the `.cue`. Converting the result to CHD with `chdman createcd` wor
 
 | Document | Contents |
 |---|---|
-| [docs/engine.md](docs/engine.md) | the original 1998 engine: executable and overlays, memory map, game state, frame loop, drawing, palettes, sprite banks and tile cache, CD and sound loading, disc layout, the arcade data |
-| [docs/architecture.md](docs/architecture.md) | how the patch is built into the game: hooks, where the new code lives, patched sites, overlays patched at load time, 2 MB and 8 MB pipelines, 8 MB memory layout, memory card save, PS2 POPS, the restored disc, build pipeline and browser patcher |
-| [docs/patch.md](docs/patch.md) | every feature end to end: restored frames, ARCADE FRAMES OFF, DSM1, tile cache, 60 FPS, the 2 MB DMA chase, loading, voices, the arcade opening, menus, hidden characters, modes, ARCADE AI, 8 MB mode, POPS, bugs found |
+| [docs/engine.md](docs/engine.md) | the original 1998 engine: executable and overlays, memory map, game state, frame loop, drawing and its frame-end race, palettes, sprite banks and tile cache, CD and sound loading, disc layout, the arcade data |
+| [docs/architecture.md](docs/architecture.md) | how the patch is built into the game: hooks, where the new code lives, patched sites, overlays patched at load time, 2 MB and 8 MB pipelines, 8 MB memory layout, memory card save, PS2 and PS3, the frame-end race fix, the restored disc, build pipeline and browser patcher |
+| [docs/patch.md](docs/patch.md) | every feature end to end: restored frames, ARCADE FRAMES OFF, DSM1, tile cache, 60 FPS, the 2 MB DMA chase, loading, voices, the arcade opening, menus, hidden characters, modes, ARCADE AI, 8 MB mode, PS2 / PS3, the black-screen race and how it was found, bugs found |
 | [docs/achievements.md](docs/achievements.md) | the 40 achievements with their exact conditions, how they are checked and saved |
 | [docs/ai.md](docs/ai.md) | the CPU AI: rank system, cap tables by region, reaction rolls, why stage 1 is hard, ARCADE AI: FAIR |
 | [docs/performance.md](docs/performance.md) | frame rates, frame-time profiles and load times, against the 1998 disc, the arcade and the Saturn |
@@ -174,17 +183,19 @@ This repository has the patch's own code, the C and MIPS assembly that runs on t
 | `asm/cota_modes.c`, `asm/cota_modes.h` | Survival, Group Battle, the attract cycle and the title art |
 | `asm/cota_ach_data.h` | the 40 achievements (compressed strings, points) and the memory card icon |
 | `asm/cota_opening.c` | the native arcade opening player (linked into `XMOVIE_N.EXE`) |
-| `asm/cota_pops.c` | PS2 POPS gates: stock code paths when running under POPStarter |
+| `asm/cota_pops.c` | PS2 / PS3 gates: stock code paths on PS2 POPS and in the PS1 mode of a PS2 or PS3 |
 | `common/ex_ach/` | EX OPTIONS, the ACHIEVEMENTS page, unlock banners, the FPS meter and the memory card save, drawn as GPU primitives in the game's own font (`ex_ach.c`, `psx_osd.c`) |
-| `common/ps1/` | PS1 helpers shared with other pepasoft patches: host detection (`psx_host.h`), the 8 MB RAM probe (`psx_ram8.h`), the LZ4 decoder (`lz4_dec.S`, `lz4_dec.h`) |
+| `common/ps1/` | PS1 helpers shared with other pepasoft patches: host detection (`psx_host.h`, the C form of `cota_host.S`'s test), the 8 MB RAM probe (`psx_ram8.h`), the LZ4 decoder (`lz4_dec.S`, `lz4_dec.h`) |
 | `tools/cota_dsm.S` | DSM1 sprite tile decoder and GP0 tile upload |
 | `tools/cota_ht.S` | 2,048-bucket VRAM tile hash table |
-| `tools/cota_speed.S` | dirty-palette converter and uploader |
+| `tools/cota_speed.S` | dirty-palette converter and uploader, `ovl_flush_ot` (frame end) |
 | `tools/cota_overlap.S` | CPU/GPU overlap and staged tile uploads |
 | `tools/cota_ot_chase.S` | 2 MB "chase the DMA" drawing list build |
 | `tools/cota_ot_fast.S`, `tools/cota_ot_turbo.S`, `tools/cota_sprlist.S` | faster sprite and background primitive emitters |
 | `tools/cota_spu_dma.S` | sound bank upload by DMA |
 | `tools/cota_fair_ai.S` | ARCADE AI FAIR |
+| `tools/cota_host.S` | `cota_safe_host`: the PS2 / PS3 check behind every gate (PRid `0x200` or a BIOS dated 2001 or later) |
+| `tools/cota_ot_copy.S` | `ot_draw_copy`: the frame-end race fix, `DrawOTag` on a copy of the list head |
 | `tools/cota_dsx.S` | the retired DSX decoder (no 1.0 bank uses it; kept for reference) |
 
 The build tools (Python), the patcher sources and the tests will be published here together with

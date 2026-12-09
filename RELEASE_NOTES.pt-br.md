@@ -127,7 +127,7 @@ de computador com cerca de 1 GB de memória livre; leva cerca de um minuto e mei
 
 O resultado é `X-Men - Children of the Atom (USA) [Restored v1.0].bin` / `.cue`, uma imagem só para
 consoles de 2 MB e de 8 MB. A página confere com o lançamento: SHA-1
-`d971129d647d4c0a903197220c3cda9c3dcf9572` (541.185.792 bytes).
+`ba4b97786e7f5d3f9563d8893ee407215c1a1120` (541.185.792 bytes).
 
 Um builder de linha de comando que gera a mesma imagem vai ser publicado junto com o pepa-tools, o
 conjunto de ferramentas em que ele se baseia.
@@ -140,23 +140,32 @@ conjunto de ferramentas em que ele se baseia.
   RAM" (SwanStation, DuckStation) ou de um MiSTer configurado para isso.
 - **MiSTer:** boot, título e demonstração foram conferidos durante o desenvolvimento.
 - **PS1 de verdade:** a imagem final foi testada num PS1 com PSIO.
-- **PS2 (POPStarter / OPL):** jogável com um `CHEATS.TXT` (veja abaixo). No PS2 toca o vídeo de
-  abertura original do disco no lugar da abertura restaurada.
+- **PS2 (POPStarter / OPL):** testado, roda sem nenhum `CHEATS.TXT` (veja abaixo). No PS2 toca o
+  vídeo de abertura original do disco no lugar da abertura restaurada.
+- **PS3 (webMAN, PSX ISO):** testado, roda com o mesmo perfil seguro do POPS no PS2 (veja abaixo),
+  sem linhas pretas nas lutas. Um PS2 rodando o disco no modo PS1 usa o mesmo perfil.
+- **PSP / PS Vita (Adrenaline):** testado como EBOOT de PS1 (por exemplo feito com o pop-fe, que
+  converte o áudio de CD para ATRAC3) num PS Vita: tudo funciona (conquistas, saves, abertura restaurada).
 
-## PS2 (POPStarter / OPL)
+## PS2 (POPStarter / OPL) e PS3
 
-- Coloque o `CHEATS.TXT` (o zip do release traz ele em `PS2 OPL/`; nome em maiúsculas) na pasta do
-  jogo no POPStarter, `POPS/<nome do VCD sem .VCD>/`. Ele tem duas linhas: `$SAFEMODE` e
-  `$COMPATIBILITY_0x04`. Sem ele o menu fica preto e a imagem pisca.
-- A imagem detecta o POPS ao iniciar e desliga o que o POPS não aguenta bem ou que não tem uso lá:
-  conquistas (sem verificação, sem aviso de desbloqueio; a página ACHIEVEMENTS diz NOT AVAILABLE ON
-  PS2), gravação no memory card (as EX OPTIONS funcionam, mas não são salvas) e três das otimizações
+- O POPS do PS2 não precisa de `CHEATS.TXT`. O zip do release ainda traz um em `PS2 OPL/` (duas
+  linhas, `$SAFEMODE` e `$COMPATIBILITY_0x04`); dá para colocá-lo (nome em maiúsculas) na pasta do jogo
+  no POPStarter, `POPS/<nome do VCD sem .VCD>/`, mas é opcional. (O jogo original termina cada quadro
+  com uma corrida que o POPS perde sem `$COMPATIBILITY_0x04`: menu preto e imagem piscando. Esta imagem
+  corrige essa corrida, em todos os consoles.)
+- A imagem detecta ao iniciar o POPS do PS2 e o modo PS1 de um PS2 ou PS3 (pela data da BIOS) e
+  desliga o que esses aparelhos não aguentam bem ou que não tem uso lá: conquistas (sem verificação,
+  sem aviso de desbloqueio; a página ACHIEVEMENTS diz NOT AVAILABLE ON PS2/PS3), gravação no memory card (as EX OPTIONS funcionam, mas não são salvas) e três das otimizações
   de 2 MB, trocadas pelo código original do jogo (a troca de tela, a ordem de desenhar e esperar a GPU
   e o envio dos gráficos). Os quadros restaurados, o modo 60 FPS, os personagens escondidos, Survival e
   Group Battle continuam ligados. O medidor de FPS (EX OPTIONS) continua disponível.
 - A abertura é o vídeo de abertura original do disco: a abertura restaurada roda em câmera lenta no
   POPS.
-- Conhecido: linhas pretas de vez em quando nas lutas, um pouco mais que no jogo original, que também as mostra no POPS. Sem lentidão.
+- No PS3 não é preciso configurar nada: a imagem escolhe esse perfil sozinha. Testado com webMAN
+  (PSX ISO): sem linhas pretas nas lutas.
+- Conhecido no POPS do PS2: linhas pretas de vez em quando nas lutas, como no jogo original no POPS.
+  Sem lentidão.
 
 ## Problemas conhecidos
 
