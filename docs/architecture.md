@@ -1,207 +1,447 @@
-# How the PlayStation X-Men: Children of the Atom works
+# Architecture of the restoration
 
-This page describes the parts of the original game that the Restored patch depends on: memory layout,
-executable and overlays, the sprite banks, drawing, the CD and sound loading paths, the disc files, and
-the arcade data the restored frames come from. Everything here was found while writing the patch; file
-paths are given so you can check each point (the C and assembly sources are in this repository, the
-Python tools will be published with pepa-tools). Addresses are for the USA executable `SLUS_000.44`, the
-only version the patch supports.
+This page describes how the Restored patch is put together: what it changes on the disc, how its code
+gets control inside the 1998 executable, where that code lives in a RAM that had no free space, how the
+2 MB and 8 MB consoles and PS2 POPS are told apart, and how the image is built from the user's own disc
+and arcade set. The features themselves (restored frames, codecs, 60 FPS, loading, voices, opening,
+menus, modes) are described end to end in [patch.md](patch.md). The original engine is in
+[engine.md](engine.md).
 
-For how the patch changes all of this, see [patch.md](patch.md).
+The C and assembly sources cited are in this repository. The Python tools named here (`tools/*.py`,
+`builder/`, `patcher/`) are the build side; they are not part of this repository.
 
-## An arcade game on 2 MB
+## Contents
 
-Capcom's CPS2 arcade game (1994) was ported to the PlayStation by Probe and published by Acclaim in 1998.
-The fighting logic follows the arcade's 68000 program closely: the CPU AI's rank system, its random
-number generator, its reaction rolls and its per-character probability tables match the arcade ROM
-entry for entry (they were compared routine by routine during this work; see [the CPU AI](#the-cpu-ai)).
-What changed is everything around it: the CPS2 draws sprites from 32 MB of graphics ROM, and the
-PlayStation has 2 MB of main RAM and 1 MB of VRAM for everything.
+- [The four layers](#the-four-layers)
+- [How the code gets control](#how-the-code-gets-control)
+- [Where the code lives](#where-the-code-lives)
+- [Patched sites](#patched-sites)
+- [Overlays patched at load time](#overlays-patched-at-load-time)
+- [Shared state words](#shared-state-words)
+- [Frame pipelines: 2 MB and 8 MB](#frame-pipelines-2-mb-and-8-mb)
+- [8 MB memory layout](#8-mb-memory-layout)
+- [Memory card save](#memory-card-save)
+- [PS2 POPS](#ps2-pops)
+- [The restored disc](#the-restored-disc)
+- [Build pipeline](#build-pipeline)
+- [The browser patcher](#the-browser-patcher)
+- [Safety checks](#safety-checks)
 
-So the port keeps only one fighter per player in RAM at a time, in fixed overlay slots, with its sprite
-tiles compressed, and decodes a 16x16 tile into VRAM when a frame needs one that is not there. To make
-two fighters fit, Probe cut frames from every animation: 4,423 frames of the 12 regular fighters'
-arcade animations have no PlayStation counterpart.
+## The four layers
 
-The executable was compiled with GCC without optimisation (`-O0`). The sprite and drawing code keeps
-every local variable on the stack and calls a function per tile; the patch replaces most of it in place,
-in the same bytes (see [patch.md](patch.md#the-executable)).
+| Layer | What changes | Where |
+|---|---|---|
+| Data | every fighter file rebuilt with restored frames and DSM1 tile banks; sound banks with arcade voices; the opening pack; title art and portraits | `P1\`, `P2\`, `S\`, `VIDEO\DEMO1.STR`, `VIDEO\DEMO2.STR`, `B\INIT.BIN`, `B\SEL.BIN` |
+| Executable | patched words that jump into new code, and the new code itself, in space freed inside the executable's own image | `SLUS_000.44` |
+| Overlays | title, select screen and attract overlays patched in RAM each time they load | `B\INIT.BIN`, `B\SEL.BIN`, `B\DEMO.BIN` |
+| Disc | files that grew moved past the old end of the data, an 8 MB preload archive added, track 1 grown by 3,746 sectors | the image and its `.cue` |
 
-## Memory map
+The engine itself is kept: its frame loop, its game logic, its CD and sound libraries and its menus all
+still run. The patch replaces inner loops and adds hooks around them; it never moves a stock routine.
 
-| Range | Size | Contents |
-|---|---:|---|
-| `0x80010000..0x800E0600` | 853.5 KB | `SLUS_000.44` (PS-X EXE, header 0x800 bytes) |
-| `0x80010000`, `0x8001089C`, `0x80011384` | | background tile emitters BG1 (8x8), BG3, BG2 (16x16) |
-| `0x80012014` | | sprite ordering-table builder (`SprOT`), run once per priority level |
-| `0x80012D3C..0x80012DBC` | 128 B | single-tile decode output buffer |
-| `0x80013D3C..0x8001433C` | 1.5 KB | reverse VRAM slot table: 768 `u16` tile ids |
-| `0x80014360..0x8001C358` | 32 KB | VRAM tile lookup table, indexed directly by tile id |
-| `0x8001C35C..0x80020360` | 16 KB | Sentinel's decompression buffer |
-| `0x80076888`, `0x800A1420` | ~204 KB | common sprite banks `CMN0` (4,575 tiles) and `CMN1` (482 tiles) |
-| `0x800E0600..0x8016CE00` | 575.5 KB | player 1 fighter slot (`\P1\*.BIN`) |
-| `0x8016CE00..0x801EAE00` | 504 KB | player 2 fighter slot (`\P2\*.BIN`) |
-| `0x801EAE00` | | `\B\DEMO.BIN` |
-| `0x801EC000..0x801F9000` | | stage overlays `\B\S0.BIN`..`\B\SB.BIN` |
-| `0x1F800000..0x1F8003FF` | 1 KB | scratchpad; the stack starts at `0x1F800400` and grows down into it |
+## How the code gets control
 
-The player 1 slot is not only for the fighter: during a battle load the stage's `.AVF` and other scratch
-data use the RAM past the end of the loaded `P1` file, so the patch keeps each `P1` file at its
-original length (`tools/restore_all.py`).
+There are four kinds of entry:
 
-Game state the patch reads (`asm/cota_modes.c`, `asm/cota_port.c`):
+1. **Static hooks in `SLUS_000.44`.** A `jal` or `j` written over a stock call or branch. The patch writer
+   (`tools/cota_patch_exe.py`) writes them when the image is built. The full list is in
+   [Patched sites](#patched-sites).
+2. **The render hook.** The call at `0x800B4A3C`, the last step of the frame before the OT is flushed,
+   becomes `jal chase_final`. `chase_final` (`tools/cota_ot_chase.S`) waits for DMA2 if the 2 MB chase
+   is on, then calls `ex_ach_render_hook` (`common/ex_ach/ex_ach.c`), which:
+   - counts the FPS meter (logic frames per 60 VBlanks),
+   - reads the pad and drives the EX OPTIONS and ACHIEVEMENTS pages,
+   - calls `port_tick` (`asm/cota_port.c`), which patches the select screen if it just loaded, moves the
+     `NOW LOADING` text while the title is live, and calls `modes_tick` (`asm/cota_modes.c`): Survival,
+     Group Battle and every achievement check,
+   - runs one step of the memory card state machine,
+   - appends its own primitives (menus, banners, meter, HUD boxes) to the game's OT,
+   - and calls the stock flush (`0x800B9970`) through `port_orig_flush_ot`.
+
+   Everything the patch shows on screen is in the game's own OT, so it costs no extra frame and never
+   flickers.
+3. **Load hooks.** `0x800B3EE0` (the overlay loader call) goes to `cota_on_overlay_load`, which runs the
+   stock loader and then patches the overlay that arrived ([below](#overlays-patched-at-load-time)).
+   `0x800B8570` and `0x800B85B8` (the fighter loader calls) go to `cota_on_char_load`, which applies the
+   ARCADE FRAMES OFF remap and arms the 8 MB tile pool for that slot. `0x800B6E34`, `0x800B70A8`,
+   `0x800B8090`, `0x800B81B4` (file reads) go to `cota_cd_load_file`, and `0x800B802C` (the loader's
+   status check) to `cota_cd_stat`: the 8 MB cache.
+4. **New entry points.** The executable's entry becomes the boot card stub at `0x80106000`
+   (`tools/cota_bootcards.py`), which jumps to the stock entry `0x800B9C4C` when done. `XMOVIE_N.EXE`'s
+   call at `0x800F146C` goes to the native opening player (`asm/cota_opening.c`).
+
+Game-logic hooks (round start `0x800487C8`, end of match `0x8004ED6C`, AI `0x80060B68`, `0x80072EA8`,
+`0x80060C0C`) only set flags or adjust one value; the work happens in `modes_tick` on the next frame. They
+keep no stack, because they run inside translated code that uses fixed registers.
+
+## Where the code lives
+
+The 1998 executable fills the 2 MB during a fight. The patch makes room inside its own image:
+
+- **The tile table.** The 32 KB direct VRAM tile lookup table at `0x80014360` becomes an 8 KB hash table
+  (`tools/cota_ht.S`), and the 24 KB behind it holds the ARCADE FRAMES OFF tables, the LZ4 decoder and
+  more code.
+- **Dead emitter code.** The `-O0` sprite and background emitters that the fast versions replace are dead
+  code once hooked; the new emitters are written into some of them in place, the rest is reused.
+- **A title-only overlay.** 33 KB of code that only runs on the title screen (title menu, EX OPTIONS and
+  ACHIEVEMENTS pages, Group Battle setup, memory card I/O) is appended to `B\INIT.BIN`, which is only in
+  RAM on the title screen.
+- **Other programs' BSS.** The opening player lives in `XMOVIE_N.EXE`'s unused BSS at `0x80116000`; the
+  boot card after the end of the executable at `0x800E0800`, wiped before the game starts.
+
+Resident map (from `tools/cota_patch_exe.py`, whose build checks each end):
+
+| Range | Size | Contents | Source |
+|---|---:|---|---|
+| `0x8001011C..0x800102FC` | 480 B | staged tile uploads, deferred sync | `tools/cota_overlap.S` |
+| `0x80010348..0x80010858` | 1,296 B | `CAVE_BG1`: resident mode helpers | `asm/*.c` (`.text.bg1`) |
+| `0x800109B0`, `0x80011490`, `0x80011D44` | 1,224 + 952 + 720 B | BG3, BG1, BG2 emitters, in place | `tools/cota_ot_turbo.S` |
+| `0x80010F10`..`0x80012824` | | 8x8 / 16x16 / flip / transparency tile emitters, in place | `tools/cota_ot_fast.S` |
+| `0x80012D3C..0x80013D3C` | 4 KB | stock single-tile buffer and reverse slot table, kept | |
+| `0x80014360..0x80016360` | 8 KB | tile hash table | `tools/cota_ht.S` |
+| `0x80016360..0x80018950` | 9,712 B | `.fdx`: ARCADE FRAMES OFF code (up to 384 B) and remap tables | `asm/cota_port.c` |
+| `0x80018950..0x80018AA0` | 336 B | LZ4 decoder | `common/ps1/lz4_dec.S` |
+| `0x80018AA0..0x80018B40` | 160 B | memory card sector buffer | `common/ex_ach/ex_ach.c` |
+| `0x80018B40..0x800196E0` | 2,976 B | `CAVE_LOW2`: achievement strings, result screens | `asm/cota_ach_data.h`, `asm/cota_modes.c` |
+| `0x800196E0..0x80019940` | 608 B | hash table code | `tools/cota_ht.S` |
+| `0x80019940..0x80019C78` | 824 B | DSX stub, 2 MB chase, SPU DMA | `tools/cota_ot_chase.S`, `tools/cota_spu_dma.S` |
+| `0x80019C78..0x80019D38` | 192 B | ARCADE AI reaction roll | `tools/cota_fair_ai.S` |
+| `0x80019D38..0x80019E04` | 204 B | sprite list cold path | `tools/cota_sprlist.S` |
+| `0x80019E04..0x80019F00` | 252 B | `ovl_flush_ot`, sprite pass priority helper | `tools/cota_overlap.S` |
+| `0x80019F00..0x80019F48` | 72 B | CD helpers (single directory search) | `tools/cota_patch_exe.py` |
+| `0x80019F60..0x80019FF0` | 144 B | RAW128 control blocks, preload archive descriptor | `asm/cota_port.c` |
+| `0x80019FF0..0x8001A000` | 16 B | shared flags ([below](#shared-state-words)) | |
+| `0x8001A000..0x8001B000` | 4 KB | palette shadow | `tools/cota_speed.S` |
+| `0x8001B000..0x8001B9C0` | 2,496 B | DSM1 decoder and tile upload | `tools/cota_dsm.S` |
+| `0x8001B9C0..0x8001C35C` | 2,460 B | sprite OT pass | `tools/cota_ot_turbo.S` |
+| `0x8001C35C..0x80020360` | 16 KB | Sentinel's buffer: used only at run time as the tile staging area, never written by static patches | `tools/cota_overlap.S` |
+| `0x80020EC0..0x80025A90` | 19,408 B | `CAVE_MAIN`: the C program | `asm/*.c`, `common/ex_ach/*.c` |
+| `0x80025A90..0x80025CD4` | 580 B | palette conversion and upload | `tools/cota_speed.S` |
+| `0x800260F0`, `0x80026B00` | 440 + 276 B | Sentinel and normal sprite list loops, in place | `tools/cota_sprlist.S` |
+| `0x800DAB00..0x800DC700` | 7 KB | sprite scratch (used-tile list, miss queue, Huffman buffer), moved to the unused top of the OT buffer | |
+| `0x800EBC00..0x800F4000` | 33 KB | `.init_ovl`, in `B\INIT.BIN` | `asm/*.c`, `common/ex_ach/*.c` |
+| `0x80106000` | | boot card (removed before the game starts) | `tools/cota_bootcards.py` |
+| `0x80116000` | | opening player, in `XMOVIE_N.EXE` | `asm/cota_opening.c` |
+
+The C sources (`asm/cota_port.c`, `asm/cota_modes.c`, `common/ex_ach/*.c`, `common/ps1/lz4_dec.S`) are
+linked as one program, with a linker script that sends each section to its cave: `.text.bg1` to
+`CAVE_BG1`; `.rodata.ach*`, `.rodata.resgrp*` and `.text.low2` to `CAVE_LOW2`; `.text.fdx` to `.fdx`; the
+title-only functions to `.init_ovl`; everything else to `CAVE_MAIN`, with `--gc-sections`. Resident code
+must not point into `.init_ovl`: the build rejects any `lui 0x800F` in resident code. Assembly files are
+assembled and linked one by one at their fixed addresses; each `.S` exports the symbols the C side and the
+patch writer need.
+
+Compilers: MIPS GCC (`mipsel-none-elf`), C with `-Os -ffreestanding -march=r3000 -EL -G0 -fno-builtin
+-fno-pic -mno-abicalls -ffunction-sections -fdata-sections`, assembly with `-march=r3000 -EL -G0`, linked
+and cut out with `objcopy -O binary`. The opening player is built with `-O2`.
+
+## Patched sites
+
+Grouped by purpose. "Code" is where the new code is.
+
+| Site | Stock | Change | Code |
+|---|---|---|---|
+| entry point | `0x800B9C4C` | boot card stub at `0x80106000` | `tools/cota_bootcards.py` |
+| `0x80027260` | bank dispatch | `j` into the DSM1 / RAW128 decoder (`lw $v1, 0xC($t4)` in the delay slot reads the bank magic) | `tools/cota_dsm.S` |
+| `0x80027030`, `0x80027120` | Sentinel chunk decode, nibble swap | Sentinel tiles decoded one at a time | `tools/cota_dsm.S` |
+| `0x80026CE8` | clear of the 32 KB table | `b 0x80026D08`: skipped | |
+| `0x80026D54` | | `ht_reset` | `tools/cota_ht.S` |
+| `0x80026F24`, `0x8002713C` | table lookups (Sentinel, normal) | hash lookups | `tools/cota_ht.S` |
+| `0x80026F94`, `0x800271CC` | table updates | evict old tile, insert new | `tools/cota_ht.S` |
+| `0x80026F64`, `0x8002719C` | `divu` by 768 | `sltiu`/`subu`/`and` wrap | |
+| `0x80026E18`, `0x80026E34`, `0x80026E84`, `0x80026F58`, `0x8002715C`, `0x80027164`, `0x80027190`, `0x80027718`, `0x8002781C` | scratch addresses | moved to `0x800DAB00..0x800DC700` | |
+| `0x800273C4` | `LoadImage` of one tile | `ovl_stage_tile`: staged | `tools/cota_overlap.S` |
+| `0x80026E7C`, `0x80026EF0` | | staging start and finish | `tools/cota_overlap.S` |
+| `0x800B49B0` | palette upload and `DrawSync` in the render routine | `ovl_b49b0`: deferred | `tools/cota_overlap.S` |
+| `0x800203D0` | `DrawSync(0)` before sprite decode | removed (release: `pops_drawsync`) | `asm/cota_pops.c` |
+| `0x800B9884` | `LoadImage` | `pio_upload_tile`: GP0 `0xA0` by CPU | `tools/cota_dsm.S` |
+| `0x800B9974` | flush | `ovl_flush_ot` | `tools/cota_overlap.S` |
+| `0x800B99FC` | VBlank flip | `ovl_vblank`: flip only when DMA2 and the GPU are idle | `tools/cota_overlap.S` |
+| `0x800B5D28`, `0x800B5DF0` | palette convert, upload | `fast_palconv`, `fast_palup` | `tools/cota_speed.S` |
+| `0x80012014` | sprite pass | `turbo_sprot` | `tools/cota_ot_turbo.S` |
+| `0x8001003C`, `0x80010044`, `0x800113B8`, `0x800108F8` | background emitters | `turbo_bg1`, `turbo_bg2`, `turbo_bg3` | `tools/cota_ot_turbo.S` |
+| `0x80012338` | `POLY_FT4` limit `0x800DC717` | limit read from scratchpad `0x1F800160` | |
+| `0x800B47B0`, `0x800B47D0`, `0x800B47F0`, `0x800B4810` | OT builder calls | `chase_*` wrappers | `tools/cota_ot_chase.S` |
+| `0x800B4A3C` | flush call | `chase_final` → render hook | `tools/cota_ot_chase.S` |
+| `0x800263BC`, `0x80026534`, `0x8002654C` | `lb` part size | `lbu` | |
+| `0x800B7A98` | `CdSearchFile` | `jal 0x80019F00`: search once | |
+| `0x800B7AC4` | `CdReadFile(path)` | `jal 0x80019F10`: keep the found position and size, `CdReadFile(NULL)` | |
+| `0x800B92C4` | `jal SpuWrite` | `spu_write_fast`: DMA4 | `tools/cota_spu_dma.S` |
+| `0x800B3EE0` | overlay load | `cota_on_overlay_load` | `asm/cota_port.c` |
+| `0x800B8570`, `0x800B85B8` | fighter loads P1, P2 | `cota_on_char_load` | `asm/cota_port.c` |
+| `0x800B6E34`, `0x800B70A8`, `0x800B8090`, `0x800B81B4` | file reads | `cota_cd_load_file` (8 MB cache) | `asm/cota_port.c` |
+| `0x800B802C` | status check (`0x800B79B0`) | `cota_cd_stat` | `asm/cota_port.c` |
+| `0x800487C8` | round-start life 143 | `cota_init_hp1`/`2` (Survival, Group Battle) | `asm/cota_modes.c` |
+| `0x8004ED6C` | end of match | sets the post-match flag | `asm/cota_modes.c` |
+| `0x80060B68` | AI reaction roll | `fair_ai_roll` | `tools/cota_fair_ai.S` |
+| `0x80072EA8` | AI rank cap | `cota_fair_ai_cap` | `asm/cota_port.c` |
+| `0x80060C0C` | AI action delay store | `cota_fair_ai_delay` | `asm/cota_port.c` |
+| `0x800B63E4`, `0x800B644C`, `0x800B64B4`, `0x800B64E8` | bank tables | bank addresses of the restored files (written by `tools/mkcotadisc.py`) | |
+
+The loader's own waits, `VSync(3)` at `0x800B76A4` and `VSync(0)` at `0x800B7AF0`, are kept, for stability
+on real hardware and on PSIO.
+
+The CD helpers at `0x80019F00` are two short stubs: the first calls `CdSearchFile(0x800CCFC0, name)` and
+tail-jumps into it, so the result lands in `CdReadFile`'s own `CdlFILE`; the second saves that position
+and size (to `0x80019F40` and `0x80019F44`, for the 8 MB cache) and calls `CdReadFile(NULL, dst, 0)`, which
+reads the file found by the first without searching again.
+
+## Overlays patched at load time
+
+`cota_on_overlay_load` recognises the overlay that just arrived by a few known instruction words and
+patches it in RAM. Code changes are made this way; only data the overlays need (title art, `.init_ovl`,
+portraits) is added to the files on the disc.
+
+**Title, `B\INIT.BIN` at `0x800E0600`** (recognised by the word at `0x800E7EE4`):
+
+| Address | Change |
+|---|---|
+| `0x800E7EE0`, `0x800E7EE4` | text record pointer → `cota_title_menu`: the seven-entry menu |
+| `0x800E7E80` | `jr $ra`: the stock `>` cursor tile is not drawn |
+| `0x800E7F14` | idle time before the attract demo: 900 frames |
+| `0x800E7F50`, `0x800E7F8C` | cursor range 0..6 |
+| `0x800E7F28` | `jal cota_title_pad_hook`: menu input and dispatch |
+| `0x800E8290` | X-MEN logo scroll 32 → 41 (9 pixels up, to make room for seven rows) |
+
+The title art (subtitle 320x28 and MARVEL COMICS badge 48x30, 5,264 bytes) sits at `0x800EA620` and goes to
+VRAM at x = 832, y = 256. The menu rows are drawn at y = 139 + 10 × row; `8MB RAM` is drawn at (284, 208)
+when the expansion is found. The stock text writer reads a record's 3-byte header before it looks for the
+`@` terminator, so the menu record is `"\x00\x00\x00@"`.
+
+**Select screen, `B\SEL.BIN` at `0x800E0600`** (recognised at `0x801BB9C4`, also checked every frame by
+`port_tick` because the select screen has more than one load path):
+
+| Address | Change |
+|---|---|
+| `0x801BB9C4` | `j cota_sel_nav_hook`: three-row navigation |
+| `0x801BC26A` | cursor positions of row 2: x `0xE0`, `0x100`, `0x120` at y `0x70` |
+| `0x800E16B8` | Group Battle: `jr $ra` skips the select screen; otherwise the stock word is put back |
+| `0x801C0F50` | portraits of Juggernaut, Magneto and Akuma (written into the file on disc) |
+
+**Attract, `B\DEMO.BIN` at `0x801EAE00`**: the attract cycle is redirected so that a cold boot goes to the
+title, odd phases play a CPU vs CPU demo and even phases the native opening. The words at
+`0x801EAF14..0x801EAF30` (the `MISC.AVF` load) are never touched.
+
+## Shared state words
+
+Small fixed words between the C program, the assembly and the hooks:
 
 | Address | Contents |
 |---|---|
-| `0x8003D49E` | game mode (2 = Arcade) |
-| `0x8003BDDC`, `0x8003BDDE` | game state and sub-state |
-| `0x8003BDE7` | stage id |
-| `0x8003B6E8`, `0x8003BAE8` | player 1 / player 2 life (maximum 143) |
-| `0x8003B5AC`, `0x8003B9AC` | player 1 / player 2 fighter id |
-| `0x800CAA08`, `0x800CAA0A` | pads 1 and 2, active high |
-| `0x800C8B88` | VBlank counter (the word `VSync(-1)` returns) |
+| `0x80019F40`, `0x80019F44` | last file position and size found by the CD helper |
+| `0x80019F60`, `0x80019F80` | RAW128 control blocks, player 1 and player 2 |
+| `0x80019FB0` | preload archive descriptor: LBA, sector count, fingerprint |
+| `0x80019FF0` | ARCADE AI flag (1 = FAIR, the default) |
+| `0x80019FF4` | palette initialised |
+| `0x80019FF8` | sprite pass priority mask |
+| `0x80019FFC` | palette dirty bits |
+| `0x1F800160` | OT limit: emitters refuse primitives past it |
+| `0x1F800168` | OT mode: 0 single buffer, 1 = 8 MB `OT_B`, 2 = 2 MB chase |
 
-The fighter structures sit at `$s8 = 0x8003B558`; the region code at `3058($s8)` is 4 on the USA disc.
+## Frame pipelines: 2 MB and 8 MB
 
-## Executable and overlays
+The stock frame waits for the GPU (`DrawSync`) before building the next OT ([engine.md](engine.md#the-frame)).
+The patch runs the CPU's work and the GPU's drawing at the same time. How depends on the RAM:
 
-`SLUS_000.44` is the game. Its entry point is `0x800B9C4C`. A second executable, `XMOVIE_N.EXE`, plays
-the boot logos and the FMVs (Capcom logo `VIDEO\CAPCOM.TIM`, then the attract movies) and hands back to
-the game.
+**2 MB.** There is no room for a second OT (it would need about 55 KB; Sentinel's file leaves 45 KB of
+slack). So the next frame's OT is written into the same buffer behind the DMA that is still sending the
+current one ("chase", `tools/cota_ot_chase.S`):
 
-Overlays are loaded through a table at `0x800B2E38` (8 bytes per entry: path, load address) by
-`0x800B84A0`. Fighters are loaded by `0x800B8178`, with `0x800B8544` for player 1 and `0x800B858C` for
-player 2. The title, menus and select screen are overlays in `\B\` (`INIT.BIN`, `SEL.BIN`, `CONT.BIN`);
-the 12 stages are `\B\S0.BIN`..`\B\SB.BIN`.
+```
+CPU:  game logic → sprite list + DSM1 decode (staged) → OT build, call by call, behind DMA2 → flush
+GPU:  ...........drawing frame N-1 from the OT..................... → drawing frame N
+```
 
-## Sprite banks
+Each OT builder call waits until DMA2 has passed what that call wrote last frame plus 1 KB, sets the
+limit to DMA2's address minus 128 bytes and builds. If the call ended within 64 bytes of the limit, it
+may have refused a primitive, so it is run again from its saved state once DMA2 is idle. Tile uploads are
+staged (up to 120 per frame, in Sentinel's old buffer) and sent after the GPU is done. Details in
+[patch.md](patch.md#chase-the-dma).
 
-Each fighter file holds the fighter's code and data, a sprite descriptor area and a compressed tile
-bank. The banks of the loaded fighters and the two common banks are registered in an active bank table
-at `0x800B60E4` by `0x800B6560`, from per-fighter tables:
+**8 MB.** The OT is double-buffered: the frame builds into `OT_B` (`0x807D0000..0x807E0000`) while the GPU
+draws the other. Decoded tiles are kept uncompressed in RAW128 pools, so most frames decode nothing.
 
-| Table | Contents |
+Both modes write the same pictures: the test scenes compare them pixel for pixel with the single-buffer
+path ([testing.md](testing.md)). Measured results are in [performance.md](performance.md).
+
+## 8 MB memory layout
+
+`psx_probe_8mb` (`common/ps1/psx_ram8.h`) writes the RAM size register (`0x1F801060`, value `0xB88`) and
+checks that the upper 6 MB is real RAM and not a mirror: it compares 32 words, writes test patterns at
++2, +4 and +6 MB with a read of the BIOS ROM in between (to drain the write buffer) and reads them back.
+On a 2 MB console nothing above 2 MB is written and every 8 MB path stays off.
+
+| Range | Size | Contents |
+|---|---:|---|
+| `0x80200000..0x80201000` | 4 KB | cache header `ram8_cache_t` |
+| `0x80201000..0x80209000` | 32 KB | player 1 RAW128 table: 16,384 × `u16`, tile id → pool slot |
+| `0x80209000..0x80211000` | 32 KB | player 2 RAW128 table |
+| `0x80211000..0x80630000` | 4.1 MB max | zone A: the preload archive, never evicted |
+| `..0x80730000` | | zone B: player 1 fighter at `pin_head`, player 2 fighter at +568 KB, other files in a ring from +1,080 KB |
+| `0x80730000..0x80780000` | 320 KB | player 1 RAW128 pool: 2,560 tiles of 128 B |
+| `0x80780000..0x807D0000` | 320 KB | player 2 RAW128 pool |
+| `0x807D0000..0x807E0000` | 64 KB | `OT_B` |
+
+Cache header (`asm/cota_port.c`):
+
+```
+ram8_cache_t: u32 magic 'COT8', head, seq, hits, misses, evicts, ck_fail, pin_head
+              ram8_ent_t ent[64]
+ram8_ent_t:   u32 magic 'ENT8', pos_bcd, dst_va, size, data_va, cksum, lru; char path[24]
+```
+
+Every load asks the cache first, by disc position:
+
+1. **Archive hit.** The file is in the preload archive: LZ4-decoded (`psx_lz4_dec`) straight to its
+   destination and checked.
+2. **Cache hit.** The file was read before and is still in zone B: copied, checked (rotate-xor checksum
+   from `0x811C9DC5`).
+3. **Miss.** The file is read from the disc as before, with `NOW LOADING` suppressed, and kept if it is
+   at most 1.5 MB.
+
+On a hit the loader's `CdlFILE` (`0x800CCFC0`, `+4`) is filled in as the stock read would leave it, and
+`cota_cd_stat` answers the loader's status polling from the cache.
+
+The preload archive (93 files: menus, screens, stages, shared sound banks; 7,846,528 bytes raw, 4,053,778
+compressed, 1,982 sectors) is read once at boot, 64 sectors at a time through a bounce buffer at
+`0x80180000` (CD DMA cannot write above 2 MB), with a progress bar drawn by GP0 fills. Holding SELECT
+stops it after the first 64 sectors. On a soft reset with a valid header and fingerprint it is not read
+again.
+
+## Memory card save
+
+Options and unlocks go in their own save, so no other save is ever touched:
+
+| | |
 |---|---|
-| `0x800B63E4` | 13 × (player 1 low, high address) |
-| `0x800B644C` | 13 × (player 2 low, high address) |
-| `0x800B64B4` | 13 × player 1 bank address |
-| `0x800B64E8` | 13 × player 2 bank address |
-| `0x800AADA4` | 13 × start of the hitbox and script data after the bank (player 2 copy at `0x800AAE0C`) |
+| file | `bu00:BASLUS-00044ACH` (or `bu10:` for slot 2), 1 block |
+| title | `COTA ACHIEVEMENTS`, with an icon |
+| data | at offset `0x200` of the file (the 5th sector) |
 
-The data after a fighter's tile bank (hitboxes, scripts) is referenced by 598 pointers for player 1 and
-534 for player 2 in the executable. Anything the patch puts in a fighter file has to end before that
-data, so those pointers stay valid.
+```
++0x00 u32 'ACHV' (0x56484341)
++0x04 u16 number of achievements
++0x06 u16 version
++0x08 u8  bits[8]          unlocked achievements
++0x10 u8  opts[6]          EX OPTIONS (INFINITE X-POWER is never saved)
++0x16 u8  opts_valid
+      ...
+      u32 checksum
++0x40      Survival best (extension)
+```
 
-A bank starts with an 8-byte header: the first global tile id (little-endian, written at battle init by
-`0x80026C5C`, which numbers `CMN0`, `CMN1`, `P1` and `P2` one after the other) and the tile count
-(big-endian, read by the same routine). The port's decoder at `0x8002726C` unpacks a chunk of tiles; the
-arcade's pen numbers are mapped to PlayStation 4bpp pixels through the table at `0x800B4BA8`:
-`[15, 11, 7, 3, 14, 10, 6, 2, 13, 9, 5, 1, 12, 8, 4, 0]`. Sentinel's bank uses another codec
-(`0x80027440`): a whole-chunk Huffman/LZ stream that decodes 30 to 128 tiles and swaps their nibbles
-every time a single tile is missing from VRAM. That is the main reason Sentinel fights are the slowest
-in the game.
+The code calls the BIOS directly (`InitCARD2`, `StartCARD2`, `_bu_init`, `open`, `read`, `write`,
+`close`, `firstfile`, `_card_write`). A write is one 128-byte sector through `_card_write`, done in the
+background a step per frame: freely on the title screen and menus, and during a fight only while no CD
+read is in flight. A failed step is retried after 60 frames, three times; a missing card is checked again
+every 240 frames. A save from the earlier 32-achievement build is upgraded in place. Card I/O that needs
+a big buffer uses `0x801C0000`, which is free only on the title screen.
 
-Sprite descriptors list the parts of a frame (tile id, position, size, flip). The parser is at
-`0x80026350` and `0x80026964`. At `0x8002654C` it loads a part's height with `lb`, a signed byte load,
-where `lbu` belongs, so a part more than 8 tiles tall comes out wrong; the patch fixes it.
+## PS2 POPS
 
-The animation tables of the 13 characters start at `0x800A8EA0` and have the same two-level shape as the
-arcade's (see [the arcade data](#the-arcade-data)), which is what makes a frame-by-frame comparison
-possible.
+POPS is the PS1 emulator on PS2 (used through POPStarter and OPL). `psx_on_pops()`
+(`common/ps1/psx_host.h`) reads the COP0 PRid register: `0x200` under POPS, `0x2` on a PS1 and on PS1
+emulators and FPGA cores. `asm/cota_pops.c` puts a gate in front of each hook that POPS handles badly:
 
-## Drawing
+| Gate | Sites | On POPS |
+|---|---|---|
+| flip | `0x800B99FC` (`pops_vblank`) | stock VBlank flip |
+| sync | `0x800B49B0` (`pops_b49b0`), `0x800203D0` (`pops_drawsync`) | stock palette upload and `DrawSync` every frame: no staging, no chase, no `OT_B` |
+| pio | `0x800B9884` (`pops_tile`) | stock `LoadImage` tile upload |
+| card | `common/ex_ach/ex_ach.c` | no memory card I/O; EX OPTIONS says NOT SAVED ON PS2 |
+| ach | `common/ex_ach/ex_ach.c` | no achievement checks or banners; the page says NOT AVAILABLE ON PS2 |
 
-The game builds a GPU ordering table (OT), a linked list of drawing commands, each frame and sends it by
-DMA. On 2 MB there is one OT buffer: list head `0x800CAA18`, primitives in
-`0x800CD1B0..0x800DC6C0`, the primitive pointer at `0x800CAA40` and the previous tail at `0x800CAA14`.
-A frame:
+On every other host the gates jump straight to the custom code. The release profile gates all five. The
+native opening runs in slow motion under POPS, so `XMOVIE_N.EXE` has a gate too: `pops_open`
+(`0x800F11E0`) sends POPS to the stock movie player with entry 3 (`DEMO4.STR`), whose sectors hold a copy
+of the original `DEMO1.STR`, and `pops_crt0` (`0x800F1204`) clears the BSS only up to the stock player's
+end (`0x8013CE38`) instead of over the opening player at `0x80116000`. POPStarter also needs a
+`CHEATS.TXT` with `$SAFEMODE` and `$COMPATIBILITY_0x04`.
 
-1. waits for the GPU to finish the previous frame (`DrawSync`),
-2. converts all 128 palettes from the arcade's colour format (`0x800B5D28`) and uploads them
-   (`0x800B5DF0`),
-3. builds the sprite list and decodes every tile that is not in VRAM, uploading each with `LoadImage`
-   (`0x800B9884`),
-4. builds the OT: eight `SprOT` passes (`0x80012014`, one per priority) and the three background layers,
-   called from `0x800B47A8`,
-5. flips the display in the VBlank callback (`0x800B99FC`).
+## The restored disc
 
-Because the OT of the next frame can only be built after the GPU has finished the current one, the GPU's
-drawing and the CPU's work run one after the other. In a Silver Samurai vs Sentinel fight a logic frame
-took 24.1 ms: 11.7 ms for sprites (decoding and uploads), 7.6 ms for the OT build, 8.3 ms waiting for the
-GPU. At 16.7 ms per video frame, 44% of the logic frames took two video frames (41.5 FPS on average).
-The primitive allocator for `POLY_FT4` at `0x80012338` has its end address `0x800DC717` written into the
-code.
-
-The picture is 352x224 in the 368-dot mode; the draw environment's offset is (-80, -16), so screen
-coordinate (0, 0) is OT coordinate (80, 16) (`common/ex_ach/psx_osd.c`). The game's 8x8 font is
-`D\XFONT.DAT`, kept in VRAM in texture page `0x0E`.
-
-## The CD loading path
-
-Every file is read by `0x800B7A44`, which calls `CdSearchFile` and then `CdReadFile`. `CdReadFile`
-searches the directory again by itself, so every load pays two directory searches. The loader also waits
-for VBlank with `VSync(3)` at `0x800B76A4` and `VSync(0)` at `0x800B7AF0`. `CdReadFile`'s own `CdlFILE`
-is at `0x800CCFC0`.
-
-While a file loads, a VBlank callback (`0x800B44A0`) draws `NOW LOADING` from the record at `0x800B4370`
-(`{u16 x = 0xD4, u16 y = 0xD0, u16, "NOW LOADING"}`) over whatever frame is on screen.
-
-## Sound
-
-Fighters, stages and menus have their own sample banks (`S\*.AVF`). `0x800B9244` uploads each one:
-`SpuMalloc`, `SpuSetTransferStartAddr`, `SpuWrite`. The game runs libspu in I/O transfer mode
-(`_spu_transMode` at `0x800C95B8` = 1): `_spu_writeByIO` (`0x800C1DD8`) writes 64 bytes and calls a fixed
-delay loop (`0x800C2690`) twice per block, about 1.2 KB per video frame. Wolverine's bank took 54 frames
-to upload, Storm's 88. Sound RAM is 512 KB; `MISC.AVF`, a stage bank and two fighter banks have to fit at
-the same time. The music is CD audio, tracks 2 to 19 of the disc.
-
-## Disc files
-
-Track 1 (data) holds, besides `SYSTEM.CNF`, `SLUS_000.44` and `XMOVIE_N.EXE`:
-
-| Directory | Contents |
+| What | Where |
 |---|---|
-| `P1\`, `P2\` | the fighters, one file per character and slot (`WOL`, `PSY`, `COL`, `CYC`, `STO`, `ICE`, `SPR`, `SIL`, `RED`, `JUG`, `MAG`, `YAB` for Akuma; `SEN` for Sentinel in `P1\` only, 574,888 bytes) |
-| `B\` | title (`INIT.BIN`), select screen (`SEL.BIN`, 919,884 bytes), continue (`CONT.BIN`), demo, the 12 stages |
-| `D\` | fonts (`XFONT.DAT`, `FONT16.DAT`), portraits (`F0.DAT`..`FC.DAT`), select-screen and in-game graphics |
-| `DB\`, `DS\` | per-stage data, 12 sets each |
-| `S\` | sample banks: one per fighter, `MISC`, `SEL`, `ATTRACT`, four stage banks |
-| `VIDEO\` | logos (`.TIM`), one movie per fighter, `CREDITS.STR`, and four attract movies `DEMO1.STR`..`DEMO4.STR` |
+| player 1 fighters, restored | repacked from LBA 3702 (stock `P1\` area) |
+| player 2 fighters | stock `P2\` area, except `STO`, `WOL`, `YAB` (LBA 82435, 82687, 82939) |
+| sound banks | stock `S\` area, except `STO.AVF` (83123) and `WOL.AVF` (83184) |
+| `B\INIT.BIN` | LBA 83227, 54,912 B (title art and `.init_ovl` added) |
+| `B\SEL.BIN` | LBA 83254, 922,864 B (portraits added) |
+| 8 MB preload archive | LBA 83705, 1,982 sectors (4,059,136 B), 93 files |
+| `SLUS_000.44` | LBA 85687, 1,011,712 B (boot card appended) |
+| `VIDEO\DEMO2.STR` sectors | `OPENING.PAK`, 399,732 B |
+| `VIDEO\DEMO1.STR` | video sectors (7 of 8) carry the opening's tile stream; the music sectors are untouched |
+| `VIDEO\DEMO4.STR` sectors | a copy of the original `DEMO1.STR`, for POPS |
 
-`DEMO1.STR` is the attract opening: MDEC video sectors interleaved with CD-XA music (7 video sectors to
-1 audio sector at double speed). The fighters' banks are at the start of the disc and the movies after
-them; `SLUS_000.44` and `XMOVIE_N.EXE` sit after the movies, near the end of track 1 (LBA 80,895).
+Files that moved past the old end of the data are relocated in the ISO 9660 directory; every rewritten
+sector gets its MODE2 Form 1 EDC/ECC. Track 1 grows by 3,746 sectors (track 2 moves from 18:21:10 to
+19:11:06 in the `.cue`) and the 18 CD audio tracks are copied unchanged after it. The image is 541,009,392
+bytes and every build gives the same SHA-1, `7ce6bed71cc2123bdef99aa0f958f876f208ac68`.
 
-## The CPU AI
+## Build pipeline
 
-The AI rank (0 to 31) grows during an Arcade run from points the player earns, and is clamped by a
-table indexed by difficulty and stage. The cap tables are selected by the region code: the USA disc
-uses region 4, the mildest table, which the arcade also uses for Japan and Europe (the USA arcade board,
-region 2, is two difficulty levels harder). The reaction probabilities are high even at rank 0 or 1: some
-checks fire 16, 18 or 31 times out of 32 on stage 1. On the default difficulty the rank cap goes from 1
-on stage 1 to 8 on stage 2 and 16 on stage 3, which is why the early Arcade stages feel hard on both the
-arcade and the PlayStation. The reaction roll the patch hooks for ARCADE AI FAIR is at `0x80060B68`.
+Nothing from the game is distributed. The image is built from the user's disc (USA, checked by SHA-1) and
+the CPS2 set `xmcota` (Euro 950331, files found by CRC-32 and size), by a fixed pipeline:
 
-## The arcade data
+| Stage | What it does |
+|---|---|
+| verify | checks the disc and finds the 20 arcade files |
+| extract | extracts track 1's files |
+| tiles | turns the CPS2 graphics ROMs into PlayStation 4bpp tiles (262,144) with the pen map of [engine.md](engine.md#palettes) |
+| chars | matches the animation trees, picks the restored frames, rebuilds every fighter file in both slots with DSM1 banks |
+| sentinel | re-encodes Sentinel's bank in DSM1 inside his original size |
+| audio | matches, resamples and ADPCM-encodes the arcade voices into the `.AVF` banks |
+| disc | patches the executable and overlays, builds title art, portraits, opening pack and preload archive, writes the image and `.cue` |
 
-The restored frames come from the CPS2 set `xmcota` (Euro 950331):
+What the builder ships is code and structure only: which arcade frame goes where, which sample replaces
+which voice, the opening's per-frame layout (tilemap cells, scroll, sprite lists, palette row offsets in
+the program ROM), and checksums. A test scans the builder's data for game bytes.
 
-- The 68000 program ROMs (`xmne.03f`..`xmne.10b`) are stored with each 16-bit word byte-swapped. The
-  CPS2 encrypts only opcode fetches, so the data tables can be read without decrypting the program.
-- The master frame table (13 characters, 32-byte records) is at `0x087B34`; the animation sequence
-  tables at `0x0C14EA`.
-- The graphics ROMs (`xmn.13m`..`xmn.20m`) hold 262,144 16x16 4bpp tiles. Each character's tiles are in
-  a 64K-tile bank: `0x00000` (Psylocke, Cyclops, Iceman), `0x20000` (Storm, Silver Samurai, Omega Red,
-  Magneto, Akuma), `0x30000` (Wolverine, Colossus, Spiral, Juggernaut).
-- The QSound sample ROMs (`xmn.11m`, `xmn.12m`) hold the voices and effects.
+### Recorded decisions and toolchain
 
-## Why the original is slow
+The browser cannot run GCC, and the build must not depend on the machine. Two things are recorded once by
+the developer and replayed by every build:
 
-- **Sprites.** Every tile missing from VRAM is decoded by the slow chunk decoder and uploaded with
-  `LoadImage`, which waits for the GPU. Sentinel's codec decodes a whole chunk per missing tile.
-- **No overlap between CPU and GPU.** The next frame's drawing list waits for the GPU to finish the
-  current one.
-- **Unoptimised code.** The per-tile emitters keep everything on the stack and call a function per tile.
-- **Palettes.** All 128 palettes are converted and uploaded every frame, changed or not.
-- **Loading.** Two directory searches per file, forced VBlank waits, and sound banks uploaded about 1.2 KB
-  per frame. A fight takes 16.5 s to load (Wolverine vs Storm, VERSUS).
+- **The MIPS toolchain.** Each gcc, ld, objcopy or nm command is keyed by its arguments and the SHA-1 of
+  its inputs, and its outputs are stored. An output that contains bytes of the game (a link against the
+  executable's addresses copies some) stores those bytes as references into the user's disc files,
+  filled in at build time.
+- **The searches.** How many restored frames fit each slot, the encoder's model tables, and the arcade
+  sample for each PlayStation voice. These are decisions (counts, sample numbers, code lengths) keyed by
+  the SHA-1 of their inputs, so floating-point differences between machines cannot change the result.
+
+A command or search with no record stops the build. Other recorded data: the files to take from the
+disc's root and their known hashes.
+
+The hot loops (DSM1 parse and emit, the CPS2 graphics unshuffle, LZ4, SPU ADPCM, the resampler, CD
+EDC/ECC) are C kernels, native on the command line and WebAssembly in the browser; the plain and numba
+versions of the same loops give the same bytes and serve as the reference.
+
+| | Build time |
+|---|---:|
+| command line, C kernels | 49 s |
+| command line, numba | 76 s |
+| browser page | 86 s |
+
+Measured on Windows 11.
+
+## The browser patcher
+
+The release page runs the same pipeline in Pyodide (0.25.1) inside a Web Worker. It reads the user's
+files in slices, and writes the download from slices of the user's own disc plus the new sectors, so the
+image is never whole in memory. The page is 6.8 MB. The user's files are read locally and are not uploaded.
+
+## Safety checks
+
+The patch writer refuses to build an executable that:
+
+- writes below `0x80010000` (kernel RAM),
+- writes into Sentinel's buffer `0x8001C35C..0x80020360` statically,
+- writes into libetc's interrupt stack `0x800C7B04..0x800C8AE4`,
+- overflows any cave,
+- has a load-delay hazard (an R3000 load whose result is used by the next instruction) in any assembly
+  blob,
+- has resident code pointing into `.init_ovl`.
+
+A test also scans every `tools/*.S` for a branch in another branch's delay slot (the cause of one crash,
+[patch.md](patch.md#bugs-worth-knowing)).

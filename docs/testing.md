@@ -1,11 +1,23 @@
 # How the patch is tested
 
 Testing runs in three automatic layers, driven by `uv run pepa check`, plus measurement routes and
-hardware runs started by hand. The test framework (layers, fixtures, golden values, `pepa doctor`)
-comes from pepa-tools, which will be published together with this project's tests and tools; the test
-files cited below are in `tests/` of the project.
+hardware runs started by hand. The framework (layers, fixtures, golden values, emulator driver,
+`pepa doctor`) comes from pepa-tools; the test files cited here are in the project's `tests/` folder,
+which is not part of this repository.
 
-## `pepa check`
+## Contents
+
+- [Running the tests](#running-the-tests)
+- [Results for 1.0](#results-for-10)
+- [Methods](#methods)
+- [Layer 1: unit](#layer-1-unit)
+- [Layer 2: build](#layer-2-build)
+- [Layer 3: scenario](#layer-3-scenario)
+- [Measurements](#measurements)
+- [Hardware](#hardware)
+- [What stays manual](#what-stays-manual)
+
+## Running the tests
 
 ```bash
 uv run pepa check                    # unit -> build -> scenario, one verdict table
@@ -14,13 +26,18 @@ uv run pepa check --strict           # a skipped layer counts as a failure (rele
 uv run pepa doctor psx               # what is missing for the scenario layer (cores, BIOS)
 ```
 
-A layer that cannot run is reported as SKIP with its reason. A skip is not a pass.
+| Layer | Needs |
+|---|---|
+| unit | nothing: synthetic data only |
+| build | the user's disc dump and arcade set; the image is built once and shared by the tests |
+| scenario | the built image, libretro cores (Beetle PSX, SwanStation, FBNeo), a PS1 BIOS |
 
-Recorded values ("goldens") are in `tests/expected.json`: the SHA-1 of the built `.cue` and pixel hashes
-of the title and select screens on 2 MB and 8 MB. The SHA-1 of the release image is kept in
-`builder/data/known.json`. A golden changes only on purpose, after the new output has been checked.
+A layer that cannot run is reported as SKIP with its reason. A skip is not a pass; the release gate
+(`--strict`) fails on it.
 
-Last full run before the 1.0 release, all with no skip:
+## Results for 1.0
+
+Last full run before the release, with no skip:
 
 | Layer | Tests | Result |
 |---|---:|---|
@@ -28,87 +45,150 @@ Last full run before the 1.0 release, all with no skip:
 | build | 17 | all pass |
 | scenario | 24 | all pass |
 
-### Layer 1: unit
+## Methods
 
-No disc image, no emulator, no arcade set. Synthetic data only.
+**Golden values.** Recorded expected values live in `tests/expected.json`: the SHA-1 of the built `.cue`
+(`build.out_cue_sha1`) and pixel hashes of the title on 2 MB and 8 MB and of the select screen on 8 MB
+(`image.title_2mb`, `image.title_8mb`, `image.charsel_8mb`). The SHA-1 of the release image is in the
+builder's data. A golden changes only on purpose, after the new output has been checked by eye.
 
-- `tests/test_unit.py`: the DSM1 and DSX encoders round-trip (`tools/cota_codec.py`); the port's compact
-  sprite descriptors round-trip; the `.AVF` sample bank parser; `.cue` MSF shifting when track 1 grows;
-  the ARCADE FRAMES OFF remap tables round-trip, and their packed layout matches the C structs in
-  `asm/cota_port.c`.
-- `tests/test_build.py` (unit part): the sound bank upload goes to `spu_write_fast` and fits before the
-  ARCADE AI code; no `tools/*.S` has a branch in a branch delay slot.
-- `tests/test_pops.py` (unit part): the POPS gate names and aliases; the `XMOVIE_N.EXE` stubs read COP0
-  PRid and compare with `0x200`, and the forced test variant only drops the branch.
-- `tests/test_opening_src.py` (unit part): the CPS2 pen tables agree with the PS1 tile layout; colour
-  brightness; palette row lookup; layer and sprite order when composing a frame; the opening recipe and
-  track hold references only (no pixels, no colours).
-- `tests/test_builder.py` (unit part): toolchain program names and output positions; record keys ignore
-  line endings; replay writes outputs and tokens; game-byte references round-trip; the arcade scan
-  accepts any file names, needs the parent zip for a clone set and refuses wrong sets; disc size
-  refusals; `.cue` text; the builder's data holds no game files; every frozen tool has its data files;
-  the virtual image equals a real copy; the CPS2 tile pen tables and packing.
-- `tests/test_video_tools.py`: the recording helpers turn achievement banners off on the restored build
-  only, and the banner detector finds the banner at any size and ignores look-alikes.
+**Differential tests.** Where there is a reference, the test compares against it instead of against a
+stored value:
 
-### Layer 2: build
+- the native opening against the arcade, captured at test time from the user's own `xmcota.zip` in FBNeo;
+- the 2 MB chase against the single-buffer drawing order, same savestate, pixel for pixel;
+- the command-line builder, the numba kernels, the WebAssembly kernels and the browser page against
+  each other and the release SHA-1;
+- the POPS-gated build against the stock paths, the release build on a PS1 host against the custom paths.
 
-Needs your own Redump dump and arcade set; skips without them.
+**Models of the game.** Some checks run a small model of a stock routine over the built image, for
+example the title text writer, to prove the patched data does what the game's code will do with it.
 
-- `tests/test_build.py`: the executable patches and every code cave fit; the image's SHA-1 and valid
-  MODE2 EDC/ECC on every changed sector; the fighter manifests and the sound RAM budget for every fighter
-  pair and stage; player 2's remap tables follow player 2's own layout; every fighter bank, Sentinel's
-  included, is DSM1 and the DSX decoder is gone; the title text record writes nothing past its header (a
-  model of the game's text writer runs over the built image).
-- `tests/test_pops.py`: the release image carries the POPS profile (each gated hook goes through a PRid
-  stub); a `COTA_POPS=none` build has no gate code; the release `XMOVIE_N.EXE` has the opening gate and
-  the original opening movie in `DEMO4.STR`'s sectors.
-- `tests/test_opening_src.py`: the recipe and your `xmcota.zip` give exactly the files the emulator frames
-  gave (digests in the recipe), for the scenes and for every recorded frame of the track.
-- `tests/test_builder.py`: the command-line builder gives the release SHA-1; the DSM1 kernels give the
-  same bytes native, as WebAssembly and in numba; the patcher page, run under Node with Pyodide, gives the
-  release SHA-1.
+**No game data in tests.** Arcade references and captures are made at test time from the user's files
+and cached outside the repository; only metrics are compared.
 
-### Layer 3: scenario
+**Reproducing bugs.** Every bug fixed during development got a test that failed before the fix (the
+ARCADE FRAMES OFF freeze, NOW LOADING over the menu, the full-OT crash, the title text record, the branch
+in a delay slot).
+
+## Layer 1: unit
+
+No disc image, no emulator, no arcade set.
+
+| File | Test | Checks |
+|---|---|---|
+| `test_unit.py` | `test_fast_rd_roundtrip` | row-delta tile mode round-trips |
+| | `test_dsm1_and_dsx_hybrid_encode` | DSM1 and DSX encoders round-trip, mode selection |
+| | `test_probe_desc_compact_roundtrip` | the port's compact sprite descriptors round-trip |
+| | `test_avf_parser_synthetic` | `.AVF` sound bank parser |
+| | `test_cue_msf_shift` | `.cue` track times move correctly when track 1 grows |
+| | `test_fdx_stock_frame_tables_roundtrip` | ARCADE FRAMES OFF remap tables round-trip |
+| | `test_fdx_c_layout_matches_packer` | the packed layout matches the C structs in `asm/cota_port.c` |
+| `test_build.py` | `test_sound_banks_upload_by_dma` | the `SpuWrite` call goes to `spu_write_fast`, which fits before the ARCADE AI code |
+| | `test_asm_has_no_branch_in_a_delay_slot` | no `tools/*.S` has a branch in a branch delay slot |
+| `test_pops.py` | `test_pops_gate_names` | POPS gate names and aliases |
+| | `test_xmovie_pops_stubs` | the `XMOVIE_N.EXE` stubs read COP0 PRid and compare with `0x200`; the forced variant only drops the branch |
+| `test_opening_src.py` | `test_pen_luts_and_ps1_tiles_agree` | CPS2 pen tables agree with the PS1 tile layout |
+| | `test_colours_brightness` | CPS2 colour and brightness conversion |
+| | `test_find_rows_segments` | palette row lookup in the program ROM |
+| | `test_compose_layer_and_sprite_order` | layer and sprite order when composing a frame |
+| | `test_recipe_holds_references_only`, `test_track_holds_references_only` | the opening recipe and track hold references, no pixels or colours |
+| `test_builder.py` | | toolchain program names and output positions; record keys ignore line endings; replay writes outputs and tokens; game-byte references round-trip; recorded array packing; the arcade scan accepts any file names, needs the parent set for a clone and refuses wrong sets; disc size refusals; `.cue` text; the builder's data holds no game files; every frozen tool has its data files; the virtual image equals a real copy (with and without growth); CPS2 tile pen table and packing; DSM1 kernels give the same bytes native, as WebAssembly and in numba |
+| `test_video_tools.py` | | recording helpers: the banner-off flag address comes from the build symbols and is written only on the restored build; the restored build is detected once loaded; the banner detector finds the banner at any size and ignores look-alikes |
+
+## Layer 2: build
+
+Needs the user's own disc dump and arcade set; skips without them.
+
+| File | Test | Checks |
+|---|---|---|
+| `test_build.py` | `test_cota_ex_and_core_patches_fit` | every patch and every code cave fits; the static safety checks pass ([architecture.md](architecture.md#safety-checks)) |
+| | `test_build_iso_edc_ecc_and_sha1` | the image's SHA-1 equals the golden; every changed sector has valid MODE2 EDC/ECC |
+| | `test_manifests_and_spu_budget` | fighter manifests; `MISC.AVF`, the largest stage bank and every pair of fighter banks fit in sound RAM |
+| | `test_p2_stock_frame_remaps_follow_p2_layout` | player 2's remap tables follow player 2's own file layout |
+| | `test_every_sprite_bank_uses_the_fast_codec` | every fighter bank, Sentinel's included, is DSM1; no DSX left |
+| | `test_title_menu_text_record_stores_nothing` | a model of the stock text writer, run over the built title, writes nothing past the record header |
+| `test_pops.py` | `test_release_image_has_pops_profile` | each gated hook in the release goes through a PRid stub |
+| | `test_pops_none_build_has_no_gate` | a build without the POPS profile has no gate code |
+| | `test_release_xmovie_has_pops_opening_gate` | the release `XMOVIE_N.EXE` has the opening gate, and `DEMO4.STR`'s sectors hold the original opening |
+| `test_opening_src.py` | `test_recipe_renders_the_emulator_files`, `test_track_renders_the_recorded_frames` | the recipe plus the user's `xmcota.zip` give exactly the frames the emulator gave (digests in the recipe), for the scenes and for every recorded frame |
+| `test_builder.py` | `test_cli_matches_release_sha1` | the command-line builder gives the release SHA-1 |
+| | `test_page_matches_release_sha1` | the patcher page, run under Node with Pyodide, gives the release SHA-1 |
+
+## Layer 3: scenario
 
 Each scenario test boots the built image in a libretro core and drives it with scripted pad input,
-reading RAM, VRAM, SPU RAM and the picture. Beetle PSX (`mednafen_psx`) stands for a 2 MB console,
-SwanStation for 2 MB and 8 MB.
+reading RAM, VRAM, SPU RAM and the picture. Beetle PSX (`mednafen_psx`) stands for a 2 MB console;
+SwanStation runs 2 MB and 8 MB.
 
-| Test | Core | What it checks |
+| File | Core | Checks |
 |---|---|---|
 | `test_scenario_boot.py` | SwanStation | a hands-off cold boot shows exactly one boot card, then the game |
-| `test_scenario_2mb.py` | Beetle 2 MB | title without the 8 MB badge, select, Sentinel vs Psylocke and Sentinel vs Iceman with no crash; the memory card save is created, EX OPTIONS and ARCADE AI are saved and reload after a cold reboot |
-| `test_scenario_swan2mb.py` | SwanStation 2 MB | no badge, Magneto vs Juggernaut runs cleanly |
-| `test_scenario_8mb.py` | SwanStation 8 MB | badge, pinned and LRU cache, RAW128 pools, audio, rematch, Sentinel |
+| `test_scenario_2mb.py` | Beetle 2 MB | title without the 8 MB badge (golden), select, Sentinel vs Psylocke and Sentinel vs Iceman with no crash; the memory card save is created, EX OPTIONS and ARCADE AI are saved and reload after a cold reboot |
+| `test_scenario_swan2mb.py` | SwanStation 2 MB | no badge; Magneto vs Juggernaut runs cleanly |
+| `test_scenario_8mb.py` | SwanStation 8 MB | badge (golden), pinned and LRU cache, RAW128 pools, sound, rematch, Sentinel |
 | `test_scenario_saturn_modes.py` | SwanStation 8 MB | Survival, Group Battle and achievement unlocks end to end |
-| `test_scenario_arcade_frames_off.py` | Beetle 2 MB, SwanStation 8 MB | VERSUS matches with ARCADE FRAMES OFF run past ROUND 1; NOW LOADING stays below the title menu |
-| `test_scenario_attract_boat.py` | Beetle 2 MB | the attract cycle and the Mutant Hunting boat transition; CD-XA stops cleanly when the opening is skipped |
-| `test_scenario_perf.py` | SwanStation | 2 MB frame rate in the heaviest fights; 8 MB heavy fight; the chase draws pixel-identical frames to the old order; a fight keeps running with a 12 KB OT that fills every frame |
-| `test_scenario_loads.py` | SwanStation 2 MB | sound banks land in SPU RAM byte-exact (with and without an I/O tail) and the select and battle loads stay within their frame counts |
-| `test_scenario_opening_match.py` | SwanStation, FBNeo | the native opening is the arcade opening frame by frame: every PS1 frame shows the arcade frame of that moment, or holds the previous one within limits; the arcade reference is captured at test time from your `xmcota.zip` |
-| `test_scenario_pops.py` | Beetle 2 MB | the POPS profile forced on (`COTA_FORCE_POPS`): boot, title and a battle on the stock paths, the original opening movie frame for frame; the release image on a PS1 host keeps every custom path, unlocks achievements and uses the memory card |
-| `test_scenario_popups.py` | SwanStation | `ex_rec_hide_popups` hides the banner but keeps the unlock |
-| `test_opening_src.py` (scenario part) | FBNeo | recording the opening again from a fresh FBNeo session reproduces the recipe |
+| `test_scenario_arcade_frames_off.py` | Beetle 2 MB, SwanStation 8 MB | VERSUS with ARCADE FRAMES OFF runs past ROUND 1 for several fighter pairs; NOW LOADING stays below the title menu |
+| `test_scenario_attract_boat.py` | Beetle 2 MB | the attract cycle and the stage boat transition; CD-XA stops cleanly when the opening is skipped |
+| `test_scenario_perf.py` | SwanStation | frame rate thresholds; chase pixel identity; full-OT no-crash (below) |
+| `test_scenario_loads.py` | SwanStation 2 MB | sound banks land in SPU RAM byte-exact (with and without an I/O tail); select load under 440 frames and battle load under 1,220 (measured 411 and 1,156; 485 and 1,351 with I/O uploads) |
+| `test_scenario_opening_match.py` | SwanStation, FBNeo | the native opening against the arcade, frame by frame (below) |
+| `test_scenario_pops.py` | Beetle 2 MB | the POPS profile forced on: boot, title (golden) and a battle on the stock paths, and the original opening movie frame for frame; the release image on a PS1 host keeps every custom path, unlocks achievements and uses the memory card |
+| `test_scenario_popups.py` | SwanStation | the recording flag hides the banner but keeps the unlock |
+| `test_opening_src.py` (scenario part) | FBNeo | recording the opening again from a fresh emulator session reproduces the recipe |
 
 Emulators never report the POPS PRid, so the POPS paths run through a test variant built with
 `COTA_FORCE_POPS=1`, which takes them on every host.
 
+### Performance thresholds
+
+Battle-live savestate, then 1,500 scripted frames:
+
+| Scene | Minimum FPS | Maximum slow frames | Measured |
+|---|---:|---:|---|
+| 2 MB heavy: Silver Samurai vs Sentinel | 56.0 | 6% | 58.0, 3.2% |
+| 2 MB hyper: Cyclops vs Sentinel, Hyper X | 53.5 | 11% | 55.7, 7.3% |
+| 2 MB regular: Wolverine vs Storm | 59.0 | 1.5% | 59.5, 0.5% |
+| 8 MB heavy | 55.5 | 7% | 57.1, 4.7% |
+
+`test_2mb_chase_draws_the_same_picture` runs the heavy and hyper scenes with the chase on and off and
+compares the picture at every checkpoint. `test_full_ot_does_not_crash` caps the OT at 12 KB so it fills
+every frame, with and without the chase, and requires the fight to keep running (at least 200 logic
+frames); before the delay-slot fix it ran 1 logic frame in 300.
+
+### Opening against the arcade
+
+The PS1 capture starts when the opening pack is in RAM; frame 0 is found from the black gaps between
+scenes. For each opening frame:
+
+- **exact**: at least 97% of its pixels within 16 levels of the arcade frame of that moment (BGR555
+  colours; the INSERT COIN / PRESS START strip is left out);
+- **held**: it shows the arcade's previous frame (a dropped frame), at most 2 in a row and 10% of a scene;
+- **close**: 95% to 97%, the recording's own colour deviations, at most 5% of the opening;
+- anything else fails: a wrong pose, a stand-in sprite, a misplaced layer, a wrong palette, a background
+  out of sync.
+
+Each scene's similarity must also be at least 0.95 and not lower than the previous build's score. A
+second check compares the PS1 against the recording itself (98% drawn exactly), which tests the PS1 side
+alone: tiles, cell maps, CLUTs, row scroll, sprite masks and stream timing.
+
 ## Measurements
 
-- **Frame rate:** `tools/perf_2mb.py` loads a battle savestate and plays 1,500 scripted frames with fixed
-  inputs; FPS is logic frames over wall time, "slow" the share of logic frames that took two or more video
-  frames. `--prof` gives the per-stage times in [patch.md](patch.md#60-fps). The VERSUS table in the README
-  comes from 25 seconds of scripted play per fight on the 1998 disc and on both restored modes.
-- **Loads:** the route of `tools/video/chart_loads.py` plays the same picks on each version and traces
-  every file read by polling `CdReadFile`'s `CdlFILE` (`0x800CCFC0`); times are frames at 59.82 Hz.
-- **Opening:** `tools/opening_compare.py` compares a PS1 capture of the opening with the arcade reference,
-  scene by scene and frame by frame.
+Started by hand, not part of `pepa check`; their results are in [performance.md](performance.md).
+
+- **Frame rate:** a battle savestate plus 1,500 scripted frames; FPS is logic frames over video time,
+  "slow" the share of logic frames that took two or more video frames. A profiling mode gives per-stage
+  times.
+- **VERSUS benchmark:** the same picks and button presses on every version (1998 disc, restored 2 MB and
+  8 MB, arcade, Saturn), timing each step and the frame rate over 25 seconds of three fights.
+- **Loads:** every file read traced by polling `CdReadFile`'s `CdlFILE` (`0x800CCFC0`); frames at
+  59.82 Hz.
+- **Opening:** a PS1 capture compared with the arcade reference, scene by scene and frame by frame.
 
 ## Hardware
 
-**PS1 with PSIO.** Used during development; the problems found there were fixed. The patch writes no
-code below `0x80010000`, where the BIOS and PSIO keep data.
+**PS1 with PSIO.** Used during development; the problems found there were fixed. The patch writes no code
+below `0x80010000`, where the BIOS and PSIO keep data, and keeps the loader's VBlank waits.
 
 **MiSTer.** Boot, title and attract screens were checked during development.
 
@@ -119,5 +199,5 @@ badly was found on the PS2 with a set of bisect images, one gate each.
 
 ## What stays manual
 
-Image and sound quality on real hardware, long play sessions, and anything a scripted route cannot reach.
-The README and the release notes list the known issues.
+Image and sound quality on real hardware, long play sessions, and anything a scripted route cannot
+reach. The README and the release notes list the known issues.

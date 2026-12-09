@@ -32,7 +32,7 @@ with the 8 MB RAM expansion it keeps menus, stages and fighters in memory.
   stay in memory between fights, and each fighter's tiles are decoded only once. The title screen shows
   `8MB RAM`. The same image plays as the 2 MB version on a stock console.
 - **The arcade opening, rebuilt.** The arcade/Saturn attract opening plays after the Capcom logo: 17
-  scenes, 20.3 seconds at 60 FPS, drawn by the PlayStation's GPU over the disc's own opening music.
+  scenes, 20.5 seconds at 60 FPS, drawn by the PlayStation's GPU over the disc's own opening music.
   START, X or O skips it.
 - **Upgraded voices.** 94 voice and effect samples taken from the arcade's QSound sound ROM at up to
   22,050 Hz, also converted from your arcade set.
@@ -54,8 +54,7 @@ with the 8 MB RAM expansion it keeps menus, stages and fighters in memory.
   byte load where an unsigned one belongs). Bugs found and fixed during the restoration are listed in the
   [release notes](RELEASE_NOTES.md#bug-fixes).
 
-How each part works: [docs/architecture.md](docs/architecture.md) (the game),
-[docs/patch.md](docs/patch.md) (the patch), [docs/testing.md](docs/testing.md) (the tests).
+How each part works: see [Documentation](#documentation).
 
 ## Frame rate
 
@@ -153,6 +152,18 @@ set. The image is built on your computer from your two files.
 
 Burn or load the `.cue`. Converting the result to CHD with `chdman createcd` works too.
 
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/engine.md](docs/engine.md) | the original 1998 engine: executable and overlays, memory map, game state, frame loop, drawing, palettes, sprite banks and tile cache, CD and sound loading, disc layout, the arcade data |
+| [docs/architecture.md](docs/architecture.md) | how the patch is built into the game: hooks, where the new code lives, patched sites, overlays patched at load time, 2 MB and 8 MB pipelines, 8 MB memory layout, memory card save, PS2 POPS, the restored disc, build pipeline and browser patcher |
+| [docs/patch.md](docs/patch.md) | every feature end to end: restored frames, ARCADE FRAMES OFF, DSM1, tile cache, 60 FPS, the 2 MB DMA chase, loading, voices, the arcade opening, menus, hidden characters, modes, ARCADE AI, 8 MB mode, POPS, bugs found |
+| [docs/achievements.md](docs/achievements.md) | the 40 achievements with their exact conditions, how they are checked and saved |
+| [docs/ai.md](docs/ai.md) | the CPU AI: rank system, cap tables by region, reaction rolls, why stage 1 is hard, ARCADE AI: FAIR |
+| [docs/performance.md](docs/performance.md) | frame rates, frame-time profiles and load times, against the 1998 disc, the arcade and the Saturn |
+| [docs/testing.md](docs/testing.md) | the automatic tests (unit, build, scenario), their methods and thresholds, measurements and hardware runs |
+
 ## Source code
 
 This repository has the patch's own code, the C and MIPS assembly that runs on the console:
@@ -177,11 +188,7 @@ This repository has the patch's own code, the C and MIPS assembly that runs on t
 | `tools/cota_dsx.S` | the retired DSX decoder (no 1.0 bank uses it; kept for reference) |
 
 The build tools (Python), the patcher sources and the tests will be published here together with
-pepa-tools. The documents below describe them and cite their file paths:
-
-- [docs/architecture.md](docs/architecture.md): how the PlayStation port of the game works.
-- [docs/patch.md](docs/patch.md): how the patch works, end to end.
-- [docs/testing.md](docs/testing.md): how it was tested.
+pepa-tools. The [documentation](#documentation) describes them and cites their file paths.
 
 No game data is in this repository: no disc images, extracted files, arcade ROMs or data converted from
 them, graphics, audio, saves or screenshots.
@@ -189,7 +196,7 @@ them, graphics, audio, saves or screenshots.
 ## Credits
 
 - Restoration, engine work, tools and patcher: pepa. Follow me @pepasjc.
-- AI tools were used in this project.
+- Reverse engineering, design and testing were done by hand; AI tools were used for parts of the coding, documentation and troubleshooting.
 
 ## License
 
