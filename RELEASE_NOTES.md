@@ -44,8 +44,9 @@ port. Runs on a stock 2 MB PlayStation; uses 8 MB RAM when the emulator or MiSTe
 ### Known issues
 
 - On a 2 MB PlayStation, fights against Sentinel can run well below 60 FPS. A fix is planned for 1.2.
-- On XStation, 1.0 could stop after the opening ([#1](https://github.com/pepasjc/xmencota/issues/1)). 1.1 changes how the opening
-  leaves the CD drive. No XStation has confirmed the fix yet.
+- On XStation, the game can stop after the opening
+  ([#1](https://github.com/pepasjc/xmencota/issues/1)). 1.1 was meant to fix this,
+  but it still happens. A fix is in the works.
 
 ## What you need
 

@@ -106,6 +106,9 @@ The PS2, PS3 and PS Vita tests below were made with 1.0. 1.1 has not been tested
 - **PS1 with 2 MB RAM**: a burned disc or an optical drive emulator such as PSIO (the final image was
   play-tested on a PS1 with PSIO), and emulators without the RAM expansion (SwanStation, DuckStation,
   Beetle PSX).
+- **XStation**: the game can stop after the opening
+  ([#1](https://github.com/pepasjc/xmencota/issues/1)). This still happens on 1.1. A fix is in the
+  works.
 - **8 MB RAM emulators and FPGA** (SwanStation and DuckStation with "Enable 8MB RAM", MiSTer set up for
   it): detected at boot. The title screen then shows `1.1 8MB`. On MiSTer, boot, title and attract were
   checked during development.

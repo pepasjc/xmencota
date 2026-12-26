@@ -48,8 +48,9 @@ de PlayStation. Roda num PlayStation de 2 MB comum; usa 8 MB de RAM quando o emu
 
 - Num PlayStation de 2 MB, as lutas contra o Sentinel podem ficar bem abaixo de 60 FPS. A correção está
   planejada para a 1.2.
-- No XStation, a 1.0 podia parar depois da abertura ([#1](https://github.com/pepasjc/xmencota/issues/1)). A 1.1 muda o modo como
-  a abertura libera o leitor de CD. Nenhum XStation confirmou a correção ainda.
+- No XStation, o jogo pode parar depois da abertura
+  ([#1](https://github.com/pepasjc/xmencota/issues/1)). A 1.1 devia corrigir isso, mas ainda
+  acontece. A correção está sendo feita.
 
 ## O que você precisa
 
